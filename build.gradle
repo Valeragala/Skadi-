@@ -1,0 +1,349 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.18-SNAPSHOT'
+    id 'maven-publish'
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+
+fabricApi {
+    configureDataGeneration {
+        client = true
+    }
+}
+
+loom {
+    accessWidenerPath = file("src/main/resources/dimasik.accesswidener")
+}
+
+repositories {
+    mavenCentral()
+    maven {
+        name = "HenkelMax"
+        url = "https://maven.maxhenkel.de/repository/public"
+    }
+    maven {
+        name = "ViaVersion"
+        url = "https://repo.viaversion.com"
+    }
+    maven {
+        name = "Modrinth"
+        url = "https://api.modrinth.com/maven"
+    }
+    maven {
+        name = "Babbaj"
+        url = "https://babbaj.github.io/maven/"
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+
+    compileOnly 'org.projectlombok:lombok:1.18.36'
+
+    implementation 'org.luaj:luaj-jse:3.0.1'
+    include 'org.luaj:luaj-jse:3.0.1'
+    implementation 'io.netty:netty-handler-proxy:4.2.15.Final'
+    include 'io.netty:netty-handler-proxy:4.2.15.Final'
+    include 'io.netty:netty-codec-socks:4.2.15.Final'
+    compileOnly 'de.maxhenkel.voicechat:voicechat-api:2.5.0'
+    compileOnly 'com.viaversion:viaversion-api:5.2.1'
+    compileOnly 'com.viaversion:viafabricplus-api:5.1.1'
+
+    implementation 'dev.babbaj:nether-pathfinder:1.6'
+    include 'dev.babbaj:nether-pathfinder:1.6'
+    compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
+}
+
+processResources {
+    exclude '**/__pycache__/**', '**/*.pyc'
+    inputs.property "version", project.version
+    inputs.property "minecraft_version", project.minecraft_version
+    inputs.property "loader_version", project.loader_version
+    filteringCharset "UTF-8"
+
+    filesMatching("fabric.mod.json") {
+        expand "version": project.version,
+                "minecraft_version": project.minecraft_version,
+                "loader_version": project.loader_version
+    }
+}
+
+def targetJavaVersion = 25
+tasks.withType(JavaCompile).configureEach {
+
+    it.options.encoding = "UTF-8"
+    if (targetJavaVersion >= 10 || JavaVersion.current().isJava10Compatible()) {
+        it.options.release.set(targetJavaVersion)
+    }
+}
+
+java {
+    def javaVersion = JavaVersion.toVersion(targetJavaVersion)
+    if (JavaVersion.current() < javaVersion) {
+        toolchain.languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    }
+
+    withSourcesJar()
+}
+
+jar {
+    from("LICENSE") {
+        rename { "${it}_${project.archives_base_name}" }
+    }
+}
+
+publishing {
+    publications {
+        create("mavenJava", MavenPublication) {
+            artifactId = project.archives_base_name
+            from components.java
+        }
+    }
+
+    repositories {
+
+    }
+}
+
+sourceSets {
+    baritoneStubs {
+        compileClasspath += sourceSets.main.compileClasspath
+    }
+    main {
+        compileClasspath += sourceSets.baritoneStubs.output
+    }
+    combatVerification {
+        java.srcDirs = ['work/verification-sources/combatVerification/java']
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+tasks.register('verifyCombat', JavaExec) {
+    group = 'verification'
+    description = 'Checks sprint release ordering, chase movement and MainBLTEST attack rays.'
+    onlyIf { !sourceSets.combatVerification.allJava.isEmpty() }
+    dependsOn tasks.named('combatVerificationClasses')
+    classpath = sourceSets.combatVerification.runtimeClasspath
+    mainClass = 'dev.dimasik.client.system.aura.SprintCombatRegressionTest'
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    }
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('verifyCombat')
+}
+
+sourceSets {
+    autoBuyVerification {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+tasks.register('verifyAutoParser', JavaExec) {
+    group = 'verification'
+    description = 'Checks auction search aliases, pagination and per-item discounted prices.'
+    onlyIf { !sourceSets.autoBuyVerification.allJava.isEmpty() }
+    dependsOn tasks.named('autoBuyVerificationClasses')
+    classpath = sourceSets.autoBuyVerification.runtimeClasspath
+    mainClass = 'dev.dimasik.client.module.autobuy.autoparser.AutoParserRegressionTest'
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    }
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('verifyAutoParser')
+}
+
+tasks.register('verifyAutoSell', JavaExec) {
+    group = 'verification'
+    description = 'Checks resale pricing, auction messages and the five-listing limit.'
+    onlyIf { !sourceSets.autoBuyVerification.allJava.isEmpty() }
+    dependsOn tasks.named('autoBuyVerificationClasses')
+    classpath = sourceSets.autoBuyVerification.runtimeClasspath
+    mainClass = 'dev.dimasik.client.module.autobuy.AutoSellRegressionTest'
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    }
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('verifyAutoSell')
+}
+
+tasks.register('verifyPurchaseHistory', JavaExec) {
+    group = 'verification'
+    description = 'Checks confirmed purchase history, snapshots, failed purchases and bounded retention.'
+    onlyIf { !sourceSets.autoBuyVerification.allJava.isEmpty() }
+    dependsOn tasks.named('autoBuyVerificationClasses')
+    classpath = sourceSets.autoBuyVerification.runtimeClasspath
+    mainClass = 'dev.dimasik.client.module.autobuy.history.PurchaseHistoryRegressionTest'
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    }
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('verifyPurchaseHistory')
+}
+
+sourceSets {
+    neuroVerification {
+        java.srcDirs = ['work/verification-sources/neuroVerification/java']
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+tasks.register('verifyNeuro', JavaExec) {
+    group = 'verification'
+    description = 'Checks manual sample timing, durable recordings, training and model reload.'
+    onlyIf { !sourceSets.neuroVerification.allJava.isEmpty() }
+    dependsOn tasks.named('neuroVerificationClasses')
+    classpath = sourceSets.neuroVerification.runtimeClasspath
+    mainClass = 'dev.dimasik.client.system.neural.NeuroRegressionTest'
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    }
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('verifyNeuro')
+}
+
+// Explicit opt-in: normal builds and Java-only users never need Python or network access.
+tasks.register('verifyNeuroPython', JavaExec) {
+    group = 'verification'
+    description = 'Checks PyTorch training and Java subprocess lifecycle; requires an installed Python environment.'
+    dependsOn tasks.named('neuroVerificationClasses')
+    classpath = sourceSets.neuroVerification.runtimeClasspath
+    mainClass = 'dev.dimasik.client.system.neural.NeuroPythonProcessTest'
+    args providers.gradleProperty('neuroPython').getOrElse(
+        file('run/config/skadi/neuro/python/.venv/Scripts/python.exe').absolutePath)
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    }
+}
+
+
+sourceSets {
+    slowFallingVerification {
+        java.srcDirs = ['work/verification-sources/slowFallingVerification/java']
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+tasks.register('verifySlowFalling', JavaExec) {
+    group = 'verification'
+    description = 'Runs the Skadi DLC Slow Falling movement-window regressions against the port.'
+    dependsOn tasks.named('slowFallingVerificationClasses')
+    classpath = sourceSets.slowFallingVerification.runtimeClasspath
+    mainClass = 'dev.dimasik.client.system.aura.SlowFallingAttackTimingTest'
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    }
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('verifySlowFalling')
+}
+
+sourceSets {
+    brewerVerification {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+tasks.register('verifyAutoBrewer', JavaExec) {
+    group = 'verification'
+    description = 'Checks auto brewer resources, orientations, inventory matching and rotations.'
+    onlyIf { file('src/brewerVerification/java/dev/dimasik/client/system/world/AutoBrewerRegressionTest.java').exists() }
+    dependsOn tasks.named('brewerVerificationClasses')
+    classpath = sourceSets.brewerVerification.runtimeClasspath
+    mainClass = 'dev.dimasik.client.system.world.AutoBrewerRegressionTest'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(targetJavaVersion) }
+}
+
+tasks.named('check') { dependsOn tasks.named('verifyAutoBrewer') }
+
+sourceSets {
+    staffVerification {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+tasks.register('verifyStaff', JavaExec) {
+    group = 'verification'
+    description = 'Checks RW staff badges, TAB visibility and false scoreboard entries.'
+    onlyIf { file('src/staffVerification/java/dev/dimasik/client/system/core/ReallyWorldStaffTest.java').exists() }
+    dependsOn tasks.named('staffVerificationClasses')
+    classpath = sourceSets.staffVerification.runtimeClasspath
+    mainClass = 'dev.dimasik.client.system.core.ReallyWorldStaffTest'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(targetJavaVersion) }
+}
+
+tasks.named('check') { dependsOn tasks.named('verifyStaff') }
+
+sourceSets {
+    akbVerification {
+        java.srcDirs = ['work/verification-sources/akbVerification/java']
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+tasks.register('verifyAkb', JavaExec) {
+    group = 'verification'
+    description = 'Checks experimental reverse-knockback timing and state restoration; does not verify an anticheat bypass.'
+    dependsOn tasks.named('akbVerificationClasses')
+    classpath = sourceSets.akbVerification.runtimeClasspath
+    mainClass = 'dev.dimasik.client.system.aura.ReverseKnockbackExperimentTest'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(targetJavaVersion) }
+}
+
+tasks.named('check') { dependsOn tasks.named('verifyAkb') }
+
+// Opt-in, isolated world: ./gradlew -PbrewerGameTest runClientGameTest
+if (providers.gradleProperty('brewerGameTest').isPresent()) {
+    fabricApi.configureTests {
+        createSourceSet = true
+        modId = 'skadi-brewer-tests'
+        enableGameTests = false
+        clearRunDirectory = false
+    }
+}
+
+sourceSets {
+    radminVerification {
+        java.srcDirs = ['work/verification-sources/radminVerification/java']
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+tasks.register('verifyRadminParty', JavaExec) {
+    group = 'verification'
+    description = 'Checks authenticated peer-to-peer UDP markers, context checks, replay protection and connection lifecycle.'
+    dependsOn tasks.named('radminVerificationClasses')
+    classpath = sourceSets.radminVerification.runtimeClasspath
+    mainClass = 'dev.dimasik.client.system.social.radmin.RadminPartyTransportTest'
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    }
+}
+tasks.named('check') { dependsOn tasks.named('verifyRadminParty') }

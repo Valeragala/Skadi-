@@ -1,0 +1,9 @@
+.gradle/
+.idea/
+build/
+run/
+logs/
+work/*
+!work/verification-sources/
+**/__pycache__/
+*.pyc
