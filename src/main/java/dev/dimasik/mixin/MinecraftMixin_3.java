@@ -117,8 +117,9 @@ public class MinecraftMixin_3 {
    private void skadi$manualAttack(MultiPlayerGameMode mode, Player player, Entity entity, Operation<Void> original) {
       NeuroTraining training = NeuroTraining.get();
       training.setManualAttack(entity);
+      dev.dimasik.client.system.neural.v2.NeuroTraining.get().setManualAttack(entity);
       try { original.call(mode, player, entity); }
-      finally { training.setManualAttack(null); }
+      finally { training.setManualAttack(null); dev.dimasik.client.system.neural.v2.NeuroTraining.get().setManualAttack(null); }
    }
 
    @WrapOperation(method = "continueAttack", at = @At(value = "INVOKE",

@@ -157,6 +157,7 @@ public class RotationManager extends AutoJoinerProfile {
       RotationStrategy var4 = var3.getActiveRotation();
       if (this.getActiveStrategy() == null || this.getActiveStrategy().getRotationSpeed() == var1) {
          if (var4 == null && this.activeStrategy != null) {
+            if (this.activeStrategy instanceof NeuroV2Rotation neuro && this.releaseNeuroV2View(neuro)) return;
             this.activeStrategy.m_7464(true);
             this.calculatedRotation.set(this.activeStrategy.calculateRotation(this.calculatedRotation, this.cameraRotation));
             f_11537.player.setYRot(this.calculatedRotation.x);
@@ -174,7 +175,7 @@ public class RotationManager extends AutoJoinerProfile {
             if (this.activeStrategy != var4) {
                if (this.activeStrategy == null && (var4 instanceof FtTestRotation || var4 instanceof FtNewRotation
                      || var4 instanceof HolyWorldRotation || var4 instanceof SpookyTestRotation || var4 instanceof Sp2Rotation
-                     || var4 instanceof ToshibaNeuroRotation || var4 == var3.getZenithRotation())) {
+                     || var4 instanceof NeuroV2Rotation || var4 == var3.getZenithRotation())) {
                   this.cameraRotation.set(f_11537.player.getYRot(), f_11537.player.getXRot());
                   this.calculatedRotation.set(this.cameraRotation);
                } else if (this.activeStrategy == null && var4.m_7468()) {
@@ -306,6 +307,7 @@ public class RotationManager extends AutoJoinerProfile {
 
    public void clearStrategy(RotationStrategy var1) {
       if (this.activeStrategy == var1) {
+         if (var1 instanceof NeuroV2Rotation neuro && this.releaseNeuroV2View(neuro)) return;
          this.activeStrategy = null;
          this.calculatedRotation.set(this.cameraRotation);
          if (f_11537.player != null) {
@@ -313,6 +315,12 @@ public class RotationManager extends AutoJoinerProfile {
             f_11537.player.setXRot(this.cameraRotation.y);
          }
       }
+   }
+
+   /** Keep the exact active view when NeuroV2 is deselected, without interrupting another strategy. */
+   public boolean releaseNeuroV2View(NeuroV2Rotation strategy) {
+      if (this.activeStrategy != null && this.activeStrategy != strategy) return false;
+      return this.releaseKeepingView(strategy);
    }
 
    /** Hands the last applied rotation to the camera without scheduling a return. */

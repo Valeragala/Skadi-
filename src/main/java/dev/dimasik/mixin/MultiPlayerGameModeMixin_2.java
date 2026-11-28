@@ -75,6 +75,7 @@ public abstract class MultiPlayerGameModeMixin_2 {
    @Inject(method = "attack", at = @At("RETURN"))
    public void attackEntityPost(Player var1, Entity var2, CallbackInfo var3) {
       dev.dimasik.client.system.neural.NeuroTraining.get().onAttackCompleted(var1, var2);
+      dev.dimasik.client.system.neural.v2.NeuroTraining.get().onAttackCompleted(var1, var2);
       try {
          if (var1 != null && var2 != null) {
             DimasikClient.m_9057().m_9051().m_9708(new AutoShiftEvent(var1, var2, AutoShiftEvent.Class_327mRdjAqNoPaemJ.POST));
