@@ -110,7 +110,7 @@ public final class NeuroTraining {
     }
 
     public int start(String name) {
-        if (training || isRecording() || ZenithTraining.get().isBusy()) { notifyUser("Сначала останови запись или дождись обучения."); return 0; }
+        if (training || isRecording() || (ZenithTraining.get().isBusy() || dev.dimasik.client.system.neural.v2.NeuroTraining.get().isBusy())) { notifyUser("Сначала останови запись или дождись обучения."); return 0; }
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) { notifyUser("Сначала зайди в мир."); return 0; }
         try {
@@ -184,7 +184,7 @@ public final class NeuroTraining {
     public int trainAndSaveCurrent() { return trainAndSave(profile); }
 
     public int retrain(String name) {
-        if (isBusy() || ZenithTraining.get().isBusy()) {
+        if (isBusy() || (ZenithTraining.get().isBusy() || dev.dimasik.client.system.neural.v2.NeuroTraining.get().isBusy())) {
             notifyUser("Сначала останови запись или дождись обучения."); return 0;
         }
         try {
@@ -208,7 +208,7 @@ public final class NeuroTraining {
     }
 
     private int train(String outputName, String sourceName, boolean backup) {
-        if (training || ZenithTraining.get().isBusy()) { notifyUser("Останови запись v2 или дождись окончания обучения."); return 0; }
+        if (training || (ZenithTraining.get().isBusy() || dev.dimasik.client.system.neural.v2.NeuroTraining.get().isBusy())) { notifyUser("Останови запись v2 или дождись окончания обучения."); return 0; }
         try {
             if (isRecording()) closeRecorder();
             var info = recordingInfo(sourceName);
@@ -254,7 +254,7 @@ public final class NeuroTraining {
     }
 
     public int save(String name) {
-        if (training || ZenithTraining.get().isBusy()) { notifyUser("Останови запись v2 или дождись окончания обучения."); return 0; }
+        if (training || (ZenithTraining.get().isBusy() || dev.dimasik.client.system.neural.v2.NeuroTraining.get().isBusy())) { notifyUser("Останови запись v2 или дождись окончания обучения."); return 0; }
         try {
             if (recorder != null) recorder.flush();
             String selected = NeuroData.profile(name == null ? profile : name);
@@ -270,7 +270,7 @@ public final class NeuroTraining {
     }
 
     public int load(String name) {
-        if (training || isRecording() || ZenithTraining.get().isBusy()) { notifyUser("Сначала останови запись или дождись обучения."); return 0; }
+        if (training || isRecording() || (ZenithTraining.get().isBusy() || dev.dimasik.client.system.neural.v2.NeuroTraining.get().isBusy())) { notifyUser("Сначала останови запись или дождись обучения."); return 0; }
         try {
             String selected = NeuroData.profile(name == null ? profile : name);
             NeuroData.Model loaded = NeuroData.loadModel(modelPath(selected));

@@ -118,6 +118,7 @@ public class DimasikClient {
       }));
       var1.m_9321();
       dev.dimasik.client.system.neural.NeuroTraining.get().initialize();
+      dev.dimasik.client.system.neural.v2.NeuroTraining.get().initialize();
       this.m_9050();
       System.out.println(f_32391);
    }

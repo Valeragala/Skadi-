@@ -80,6 +80,7 @@ public class GameRendererMixin implements GameRendererAccess {
    @Inject(method = "render", at = @At("HEAD"))
    private void hmiDeltaTime(DeltaTracker var1, boolean var2, CallbackInfo var3) {
       dev.dimasik.client.system.neural.NeuroTraining.get().captureFrame(this.minecraft);
+      dev.dimasik.client.system.neural.v2.NeuroTraining.get().captureFrame(this.minecraft);
       // System AimAssist integrates elapsed time per rendered frame, before camera setup.
       DimasikClient aimClient = DimasikClient.m_9057();
       if (aimClient != null && aimClient.m_9049() != null && aimClient.m_9049().m_2801() != null) {

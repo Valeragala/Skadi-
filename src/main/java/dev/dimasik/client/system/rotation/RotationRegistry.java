@@ -9,6 +9,7 @@ import dev.dimasik.client.system.rotation.LegitRotation;
 import dev.dimasik.client.system.rotation.BmwRotation;
 import dev.dimasik.client.system.rotation.ElytraRotation;
 import dev.dimasik.client.system.rotation.SmoothSnapRotation;
+import dev.dimasik.client.DimasikClient;
 
 
 import java.util.ArrayList;
@@ -32,8 +33,8 @@ public class RotationRegistry extends ArrayList<RotationStrategy> {
    private final BmwRotation bmwRotation = new BmwRotation(null);
    private final HvhRotation hvhRotation = new HvhRotation(null);
    private final NeuroRotation neuroRotation = new NeuroRotation(null);
-   private final ToshibaNeuroRotation toshibaNeuroRotation = new ToshibaNeuroRotation();
-   public ToshibaNeuroRotation getToshibaNeuroRotation() { return toshibaNeuroRotation; }
+   private final NeuroV2Rotation neuroV2Rotation = new NeuroV2Rotation();
+   public NeuroV2Rotation getToshibaNeuroRotation() { return neuroV2Rotation; }
    private final MainBLTestRotation mainBLTestRotation = new MainBLTestRotation(null);
    private final ReallyWorldRotation reallyWorldRotation = new ReallyWorldRotation(null);
    private final SpookyRotation spookyRotation = new SpookyRotation(null);
@@ -60,6 +61,10 @@ public class RotationRegistry extends ArrayList<RotationStrategy> {
    }
 
    public boolean selectRotation(RotationStrategy var1) {
+      if (var1 == null && (this.activeRotation == this.neuroV2Rotation || this.pendingRotation == this.neuroV2Rotation)) {
+         var manager = DimasikClient.m_9057().m_9052().m_6342();
+         if (manager.releaseNeuroV2View(this.neuroV2Rotation)) return true;
+      }
       if (this.priority > 0) {
          return false;
       }
@@ -190,7 +195,7 @@ public class RotationRegistry extends ArrayList<RotationStrategy> {
       this.add(this.hvhRotation);
       this.add(this.elytraRotation);
       this.add(this.neuroRotation);
-      this.add(this.toshibaNeuroRotation);
+      this.add(this.neuroV2Rotation);
       this.add(this.mainBLTestRotation);
       this.add(this.reallyWorldRotation);
       this.add(this.spookyRotation);
