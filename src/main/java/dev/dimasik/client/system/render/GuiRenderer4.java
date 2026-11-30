@@ -10,6 +10,8 @@ import dev.dimasik.client.system.ui.ThemeEditor;
 
 
 import dev.dimasik.client.DimasikClient;
+import dev.dimasik.client.ui.screen.Screen_1;
+import dev.dimasik.client.ui.screen.StarMenuBackground;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.Identifier;
@@ -21,6 +23,8 @@ public final class GuiRenderer4 {
    public static final Identifier f_13241 = Identifier.fromNamespaceAndPath(GuiRenderer4.f_13292, GuiRenderer4.f_13293);
    private static final Identifier f_13242 = Identifier.fromNamespaceAndPath(GuiRenderer4.f_13294, GuiRenderer4.f_13295);
    private static final Identifier LOADING_S_FONT = Identifier.fromNamespaceAndPath("dimasik", "fonts/loading_s.png");
+   private static long starSession = Long.MIN_VALUE;
+   private static final Identifier MENU_FONT = Identifier.fromNamespaceAndPath("dimasik", "fonts/mainmenu_inter.png");
    private static final int f_13243 = -2580225;
    private static final int f_13244 = -4690198;
    private static GuiRenderer4.tlOLVkvj4RHiarzV f_13245;
@@ -123,8 +127,12 @@ public final class GuiRenderer4 {
                AimbotComponent5.m_4814(new Matrix4f());
                AimbotComponent5.m_4830();
                AimbotComponent5.m_4844();
-               m_4693(var7, var8, var9, var10, var0.alpha);
-               m_4699(var7, var8, var9, var4, var5, var10, var0.alpha);
+               if (Screen_1.isStarStyle()) {
+                  renderStarLoading(var0.session, var2, var3, var10, var0.alpha);
+               } else {
+                  m_4693(var7, var8, var9, var10, var0.alpha);
+                  m_4699(var7, var8, var9, var4, var5, var10, var0.alpha);
+               }
                AimbotComponent5.m_4830();
                AimbotComponent5.m_4844();
                AimbotComponent5.m_4814(new Matrix4f());
@@ -137,7 +145,116 @@ public final class GuiRenderer4 {
       var0.registerAndLoad(f_13241, new Texture(f_13241));
       var0.registerAndLoad(f_13242, new Texture(f_13242, true));
       var0.registerAndLoad(LOADING_S_FONT, new Texture(LOADING_S_FONT, true));
+      // resource pack first, jar fallback while vanilla resources are still loading
+      var0.registerAndLoad(MENU_FONT, new Texture(MENU_FONT));
       AimbotComponent5.m_4799(ShaderComponent11.m_8698());
+      StarMenuBackground.INSTANCE.precompile(ShaderComponent11.m_8698());
+   }
+
+   /**
+    * Loading screen for main menu style 3: the same star as the menu (shared clock, so the hand-over
+    * to the menu is seamless), the SKADI RECODE title and accent bar exactly where the menu panel puts
+    * them, and a slim themed progress bar with a moving sheen.
+    */
+   private static void renderStarLoading(long session, int width, int height, long elapsed, float alpha) {
+      int left = m_4700(ThemeColorRole.MAIN, f_13259);
+      int right = m_4700(ThemeColorRole.MAIN_TWO, f_13260);
+      StarMenuBackground star = StarMenuBackground.INSTANCE;
+      if (starSession != session) {
+         starSession = session;
+         star.snapToLoading();
+      }
+      if (f_13248 >= 0.999F) {
+         star.flyToMenu();
+      }
+      star.render(left, alpha);
+      // the title rides up with the star and lands exactly on the menu panel title
+      float pose = star.menuPose();
+      float drop = 310.0F * (1.0F - pose);
+
+      // same 1920x1080 layout as Screen_1
+      float s = Math.min(width / 1920.0F, height / 1080.0F);
+      float ox = (width - 1920.0F * s) * 0.5F;
+      float oy = (height - 1080.0F * s) * 0.5F;
+      ScreenComponent5 font = ArmorDurabilityUtils.m_9589();
+
+      // title (fades in and rises)
+      float titleIn = m_4692(Mth.clamp((elapsed - 150.0F) / 650.0F, 0.0F, 1.0F));
+      float titleAlpha = alpha * titleIn;
+      if (titleAlpha > 0.001F) {
+         float rise = (12.0F * (1.0F - titleIn) + drop) * s;
+         float size = 22.0F * s;
+         String first = "SKADI ";
+         String second = "RECODE";
+         float titleWidth = AimbotComponent5.m_4826(font, first + second, size, 1.0F);
+         float titleX = ox + 960.0F * s - titleWidth * 0.5F;
+         float titleY = AimbotComponent5.m_4839(font, oy + 447.0F * s + rise, size);
+         AimbotComponent5.m_4857(font, first, titleX, titleY, size, m_4694(-1, titleAlpha), 0.0F, 0.5F, 1.0F);
+         AimbotComponent5.m_4857(font, second, titleX + AimbotComponent5.m_4826(font, first, size, 1.0F), titleY, size,
+            m_4694(starMix(left, 0xFFFFFFFF, 0.15F), titleAlpha), 0.0F, 0.5F, 1.0F);
+         float accent = 40.0F * s * titleIn;
+         AimbotComponent5.m_4843(ox + 960.0F * s - accent * 0.5F, oy + 470.0F * s + rise, accent, 3.0F * s, 1.5F * s,
+            new Vector4i(m_4694(left, titleAlpha), m_4694(left, titleAlpha), m_4694(right, titleAlpha), m_4694(right, titleAlpha)));
+      }
+
+      // progress bar
+      float barIn = m_4691(Mth.clamp((elapsed - 400.0F) / 500.0F, 0.0F, 1.0F));
+      float barAlpha = alpha * barIn * Mth.clamp(1.0F - pose * 2.5F, 0.0F, 1.0F);
+      if (barAlpha <= 0.001F) {
+         return;
+      }
+      float barW = 248.0F * s;
+      float barH = 6.0F * s;
+      float barX = ox + 960.0F * s - barW * 0.5F;
+      float barY = oy + (520.0F + drop) * s;
+      float radius = barH * 0.5F;
+      float progress = Mth.clamp(f_13248, 0.0F, 1.0F);
+      AimbotComponent5.m_4817(barX, barY, barW, barH, radius, m_4694(0x1FFFFFFF, barAlpha));
+      float fill = Math.max(barH, barW * progress);
+      int glow = starMix(left, right, 0.5F);
+      AimbotComponent5.m_4859(barX, barY, fill, barH, 8.0F * s, m_4694(glow, 0.45F * barAlpha));
+      Vector4i gradient = new Vector4i(m_4694(left, barAlpha), m_4694(left, barAlpha), m_4694(right, barAlpha), m_4694(right, barAlpha));
+      AimbotComponent5.m_4843(barX, barY, fill, barH, radius, gradient);
+      // sheen sweeping over the filled part
+      float half = 28.0F * s;
+      float cycle = (elapsed % 1600L) / 1600.0F;
+      float center = barX - half + (fill + 2.0F * half) * cycle;
+      int bright = m_4694(0x70FFFFFF, barAlpha);
+      drawSheenHalf(center - half, half, barX, barX + fill, barY, barH, 0x00FFFFFF, bright);
+      drawSheenHalf(center, half, barX, barX + fill, barY, barH, bright, 0x00FFFFFF);
+
+      // status row
+      float textSize = 12.0F * s;
+      float textCenterY = barY + barH + 18.0F * s;
+      float textY = AimbotComponent5.m_4839(font, textCenterY, textSize);
+      int dots = (int)(elapsed / 400L % 4L);
+      String status = progress >= 1.0F ? "Ready" : "Loading" + ".".repeat(dots);
+      AimbotComponent5.m_4857(font, status, barX, textY, textSize, m_4694(0x99E6E6EB, barAlpha), 0.0F, 0.5F, 1.0F);
+      String percent = Math.round(progress * 100.0F) + "%";
+      float percentX = barX + barW - AimbotComponent5.m_4826(font, percent, textSize, 1.0F);
+      AimbotComponent5.m_4857(font, percent, percentX, textY, textSize, m_4694(0xFFFFFFFF, barAlpha), 0.0F, 0.5F, 1.0F);
+   }
+
+   /** One half of the sheen: a horizontal gradient from {@code from} to {@code to}, clipped to [minX, maxX]. */
+   private static void drawSheenHalf(float x, float w, float minX, float maxX, float y, float h, int from, int to) {
+      // keep clear of the bar's rounded caps so the square sheen never pokes out
+      float x0 = Math.max(x, minX + h * 0.5F);
+      float x1 = Math.min(x + w, maxX - h * 0.5F);
+      if (x1 - x0 < 0.5F) {
+         return;
+      }
+      int c0 = starMix(from, to, (x0 - x) / w);
+      int c1 = starMix(from, to, (x1 - x) / w);
+      AimbotComponent5.m_4843(x0, y, x1 - x0, h, 0.0F, new Vector4i(c0, c0, c1, c1));
+   }
+
+   private static int starMix(int a, int b, float t) {
+      t = Mth.clamp(t, 0.0F, 1.0F);
+      int alpha = Math.round((a >>> 24 & 0xFF) + ((b >>> 24 & 0xFF) - (a >>> 24 & 0xFF)) * t);
+      int red = Math.round((a >>> 16 & 0xFF) + ((b >>> 16 & 0xFF) - (a >>> 16 & 0xFF)) * t);
+      int green = Math.round((a >>> 8 & 0xFF) + ((b >>> 8 & 0xFF) - (a >>> 8 & 0xFF)) * t);
+      int blue = Math.round((a & 0xFF) + ((b & 0xFF) - (a & 0xFF)) * t);
+      return alpha << 24 | red << 16 | green << 8 | blue;
    }
 
    private static void m_4697(GuiRenderer4.tlOLVkvj4RHiarzV var0) {

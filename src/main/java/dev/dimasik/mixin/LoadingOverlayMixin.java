@@ -2,6 +2,7 @@ package dev.dimasik.mixin;
 
 import dev.dimasik.client.system.ui.UiRenderUtils;
 import dev.dimasik.client.system.render.GuiRenderer4;
+import dev.dimasik.client.ui.screen.Screen_1;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.LoadingOverlay;
@@ -87,7 +88,8 @@ public abstract class LoadingOverlayMixin {
          int var6 = var1.guiWidth();
          int var7 = var1.guiHeight();
          long var8 = Util.getMillis();
-         if (this.dimasik$openedAt == f_36680) {
+         // mixin constructors are not merged, so the field starts at 0 rather than -1
+         if (this.dimasik$openedAt <= 0L) {
             this.dimasik$openedAt = var8;
          }
 
@@ -137,6 +139,11 @@ public abstract class LoadingOverlayMixin {
 
    @Unique
    private static void dimasik$drawBackground(GuiGraphicsExtractor var0, int var1, int var2, long var3, float var5) {
+      if (Screen_1.isStarStyle()) {
+         // style 3: the star shader itself is drawn on top by GuiRenderer4, here only a dark base
+         var0.fill(0, 0, var1, var2, dimasik$opacity(0xFF0A0A0E, var5));
+         return;
+      }
       float var6 = (float)var1 / Math.max(var2, 1);
       float var7 = f_36689;
       float var8 = f_36690;

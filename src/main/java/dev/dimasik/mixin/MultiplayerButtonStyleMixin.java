@@ -1,6 +1,9 @@
 package dev.dimasik.mixin;
 
+import dev.dimasik.client.ui.screen.Screen_1;
+import dev.dimasik.client.ui.screen.StarGuiStyle;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.ActiveTextCollector;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -16,6 +19,12 @@ public abstract class MultiplayerButtonStyleMixin {
     private void skadi$button(GuiGraphicsExtractor graphics, CallbackInfo ci) {
         if (!(Minecraft.getInstance().gui.screen() instanceof JoinMultiplayerScreen)) return;
         AbstractWidget button = (AbstractWidget)(Object)this;
+        if (Screen_1.isStarStyle()) {
+            // style 3: drawn like the main menu buttons (label included, see skadi$label)
+            StarGuiStyle.menuButton(button, StarGuiStyle.isDestructive(button));
+            ci.cancel();
+            return;
+        }
         int x = button.getX(), y = button.getY(), w = button.getWidth(), h = button.getHeight();
         boolean hover = button.active && button.isHoveredOrFocused();
         int border = hover ? 0x999C753B : 0x553F3F3F;
@@ -24,6 +33,15 @@ public abstract class MultiplayerButtonStyleMixin {
         skadi$rounded(graphics, x + 1, y + 1, w - 2, h - 2, color);
         ci.cancel();
     }
+
+    /** Style 3 draws the label itself in the menu font, so the vanilla label is skipped. */
+    @Inject(method = "extractDefaultLabel", at = @At("HEAD"), cancellable = true)
+    private void skadi$label(ActiveTextCollector text, CallbackInfo ci) {
+        if (Minecraft.getInstance().gui.screen() instanceof JoinMultiplayerScreen && Screen_1.isStarStyle()) {
+            ci.cancel();
+        }
+    }
+
     private static void skadi$rounded(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
         if (w <= 6 || h <= 6) { g.fill(x, y, x + w, y + h, color); return; }
         g.fill(x + 4, y, x + w - 4, y + h, color);
@@ -32,4 +50,3 @@ public abstract class MultiplayerButtonStyleMixin {
         g.fill(x, y + 4, x + w, y + h - 4, color);
     }
 }
-

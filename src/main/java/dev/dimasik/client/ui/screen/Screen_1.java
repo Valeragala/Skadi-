@@ -35,6 +35,7 @@ import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
 import org.joml.Vector2f;
 import org.joml.Vector4f;
+import org.joml.Vector4i;
 
 public final class Screen_1 extends Screen implements MinecraftContext {
    private static final Identifier f_3 = AmbienceUtils2.m_9311(Screen_1.f_160);
@@ -52,11 +53,34 @@ public final class Screen_1 extends Screen implements MinecraftContext {
    private static final float SERVER_Y = 910.0F;
    private static final float SERVER_WIDTH = 368.0F;
    private static final float SERVER_HEIGHT = 100.0F;
-   private static final float SWITCH_WIDTH = 204.0F;
+   private static final int STYLE_COUNT = 3;
+   // style switcher: only a small tab peeks out at the right edge, hover slides the whole plate out
+   private static final float SWITCH_TAB = 44.0F;
+   private static final float SWITCH_PEEK = 14.0F;
+   private static final float SWITCH_REVEAL_SECONDS = 0.32F;
+   private static final float SWITCH_WIDTH = SWITCH_TAB + 240.0F;
    private static final float SWITCH_HEIGHT = 44.0F;
    private static final float SWITCH_MARGIN = 34.0F;
    private static final float SWITCH_SEGMENT_WIDTH = 36.0F;
-   private static final float SWITCH_SEGMENT_OFFSET = SWITCH_WIDTH - 2.0F * SWITCH_SEGMENT_WIDTH - 6.0F;
+   private static final float SWITCH_SEGMENT_OFFSET = SWITCH_WIDTH - STYLE_COUNT * SWITCH_SEGMENT_WIDTH - 6.0F;
+   // style 3 (star menu): glass panel under the star
+   private static final float STAR_PANEL_WIDTH = 300.0F;
+   private static final float STAR_PANEL_PADDING = 26.0F;
+   private static final float STAR_PANEL_X = 960.0F - STAR_PANEL_WIDTH / 2.0F;
+   private static final float STAR_PANEL_Y = 410.0F;
+   private static final float STAR_PANEL_RADIUS = 18.0F;
+   private static final float STAR_TITLE_SIZE = 22.0F;
+   private static final float STAR_ACCENT_Y = STAR_PANEL_Y + STAR_PANEL_PADDING + STAR_TITLE_SIZE + 12.0F;
+   private static final float STAR_BUTTON_WIDTH = STAR_PANEL_WIDTH - 2.0F * STAR_PANEL_PADDING;
+   private static final float STAR_BUTTON_HEIGHT = 42.0F;
+   private static final float STAR_BUTTON_RADIUS = 12.0F;
+   private static final float STAR_BUTTON_X = STAR_PANEL_X + STAR_PANEL_PADDING;
+   private static final float STAR_BUTTON_Y = STAR_ACCENT_Y + 3.0F + 22.0F;
+   private static final float STAR_BUTTON_SPACING = STAR_BUTTON_HEIGHT + 10.0F;
+   private static final float STAR_BUTTON_GAP = 10.0F;
+   private static final float STAR_LABEL_SIZE = 15.0F;
+   private static final float STAR_PANEL_HEIGHT = STAR_BUTTON_Y + 3.0F * STAR_BUTTON_SPACING + STAR_BUTTON_HEIGHT + STAR_PANEL_PADDING - STAR_PANEL_Y;
+   private static final String[] STAR_BUTTONS = {"Singleplayer", "Multiplayer", "Accounts", "Options", "Exit"};
    private static final String f_7 = "Keep it simple,";
    private static final String f_8 = "Make it yours.";
    private static final long f_9 = 320L;
@@ -91,8 +115,15 @@ public final class Screen_1 extends Screen implements MinecraftContext {
    private final Screen_1.IoOeppae4ozhqmnZ[] f_38 = createMenuEntries();
    private final float[] f_39 = new float[this.f_38.length];
    private final BackgroundPreference backgroundPreference = BackgroundPreference.INSTANCE;
-   private float winterTransition = this.backgroundPreference.winter ? 1.0F : 0.0F;
+   private float winterTransition = this.backgroundPreference.style == 2 ? 1.0F : 0.0F;
    private float winterOpacity = this.winterTransition;
+   private float starTransition = this.backgroundPreference.style == 3 ? 1.0F : 0.0F;
+   private float starOpacity = this.starTransition;
+   private float switchPosition = this.backgroundPreference.style - 1;
+   private float textAlpha = 1.0F;
+   private float switchReveal;
+   private final float[] starHover = new float[STAR_BUTTONS.length];
+   private final StarMenuBackground starBackground = StarMenuBackground.INSTANCE;
    private float frameSeconds;
    private WinterMenuSnow winterSnow;
    private ServerData lastServer;
@@ -306,7 +337,9 @@ public final class Screen_1 extends Screen implements MinecraftContext {
          int var14 = mixColor(mixColor(f_80, f_81, var13), mixColor(0xA715263F, 0xD52A4C63, var13), this.winterOpacity);
          int var18 = mixColor(mixColor(f_85, f_86, var13), 0xFFE7F5FF, this.winterOpacity);
          int var20 = mixColor(f_89, var3, var13);
-         AimbotComponent5.m_4858(var4, var5, var9, f_90, f_91, f_92, -1);
+         if (this.textAlpha >= 0.99F) {
+            AimbotComponent5.m_4858(var4, var5, var9, f_90, f_91, f_92, -1);
+         }
          AimbotComponent5.m_4817(var4, var5, var9, f_93, f_94, var14);
          int outline = mixColor(mixColor(f_98, f_99, var13), mixColor(0x6087ABC9, 0xBB9FE9FC, var13), this.winterOpacity);
          AimbotComponent5.m_4854(var4, var5, var9, f_95, f_96, f_97, outline);
@@ -345,17 +378,35 @@ public final class Screen_1 extends Screen implements MinecraftContext {
       float viewTop = -this.layoutOffsetY() / scale;
       float viewWidth = screenWidth / scale;
       float viewHeight = screenHeight / scale;
-      float switchX = this.backgroundSwitchX();
       float switchY = viewTop + SWITCH_MARGIN;
+      this.updateSwitchReveal(switchY, var5);
+      float switchX = this.backgroundSwitchX();
       this.updateWinter(viewLeft, viewTop, viewWidth, viewHeight, switchX, switchY, var5);
-      this.renderBackground(screenWidth, screenHeight);
+      this.updateStar();
+      if (this.starOpacity < 1.0F) {
+         this.renderBackground(screenWidth, screenHeight);
+      }
+      if (this.minecraft.gui.overlay() == null) {
+         this.starBackground.flyToMenu();
+      }
+      this.starBackground.render(ThemeEditor.m_3820(ThemeColorRole.MAIN), this.starOpacity);
       if (this.winterSnow != null) {
          this.winterSnow.render(false, this.winterOpacity);
       }
       AimbotComponent5.m_4814(this.layoutMatrix());
-      this.renderMenu(var5.x, var5.y);
-      this.renderHero();
-      this.renderLastServer(var5.x, var5.y);
+      float classicAlpha = 1.0F - this.starOpacity;
+      if (classicAlpha > 0.0F) {
+         this.textAlpha = classicAlpha;
+         AimbotComponent5.m_4864(255.0F * classicAlpha);
+         this.renderMenu(var5.x, var5.y);
+         this.renderHero();
+         this.renderLastServer(var5.x, var5.y);
+         AimbotComponent5.m_4844();
+         this.textAlpha = 1.0F;
+      }
+      if (this.starOpacity > 0.0F) {
+         this.renderStarMenu(var5.x, var5.y);
+      }
       this.renderBackgroundSwitch(switchX, switchY, var5.x, var5.y);
       if (this.winterSnow != null) {
          this.winterSnow.render(true, this.winterOpacity);
@@ -364,7 +415,7 @@ public final class Screen_1 extends Screen implements MinecraftContext {
    }
 
    private void updateWinter(float left, float top, float width, float height, float switchX, float switchY, Vector2f mouse) {
-      float direction = this.backgroundPreference.winter ? 1.0F : -1.0F;
+      float direction = this.backgroundPreference.style == 2 ? 1.0F : -1.0F;
       this.winterTransition = clamp(this.winterTransition + direction * this.frameSeconds / 0.48F, 0.0F, 1.0F);
       this.winterOpacity = this.winterTransition * this.winterTransition * (3.0F - 2.0F * this.winterTransition);
       if (this.winterTransition == 0.0F) {
@@ -381,26 +432,215 @@ public final class Screen_1 extends Screen implements MinecraftContext {
       this.winterSnow.update(left, top, width, height, switchX + 12.0F, switchY, mouse.x, mouse.y, this.frameSeconds);
    }
 
+   /** True when main menu style 3 (star menu) is selected; the loading screen follows it. */
+   public static boolean isStarStyle() {
+      return BackgroundPreference.INSTANCE.style == 3;
+   }
+
+   private void updateStar() {
+      float direction = this.backgroundPreference.style == 3 ? 1.0F : -1.0F;
+      this.starTransition = clamp(this.starTransition + direction * this.frameSeconds / 0.48F, 0.0F, 1.0F);
+      this.starOpacity = this.starTransition * this.starTransition * (3.0F - 2.0F * this.starTransition);
+      float target = this.backgroundPreference.style - 1;
+      this.switchPosition += (target - this.switchPosition) * (1.0F - (float)Math.pow(f_79, this.f_42));
+      if (Math.abs(target - this.switchPosition) < 0.001F) {
+         this.switchPosition = target;
+      }
+   }
+
+   private static float starButtonX(int index) {
+      if (index < 3) {
+         return STAR_BUTTON_X;
+      }
+      return index == 3 ? STAR_BUTTON_X : STAR_BUTTON_X + (STAR_BUTTON_WIDTH + STAR_BUTTON_GAP) / 2.0F;
+   }
+
+   private static float starButtonY(int index) {
+      return STAR_BUTTON_Y + Math.min(index, 3) * STAR_BUTTON_SPACING;
+   }
+
+   private static float starButtonWidth(int index) {
+      return index < 3 ? STAR_BUTTON_WIDTH : (STAR_BUTTON_WIDTH - STAR_BUTTON_GAP) / 2.0F;
+   }
+
+   /** Animated theme gradient corner, like Excellent's getClientColor(offset). */
+   private int starCornerColor(int corner) {
+      float time = (float)elapsedMs(this.f_40) / 1000.0F;
+      float mix = 0.5F + 0.5F * (float)Math.sin(time * 1.6F + corner * Math.PI * 0.5);
+      return mixColor(ThemeEditor.m_3820(ThemeColorRole.MAIN), ThemeEditor.m_3820(ThemeColorRole.MAIN_TWO), mix);
+   }
+
+   private static int shade(int color, float brightness, float alpha) {
+      int r = Math.round((color >>> 16 & 0xFF) * brightness);
+      int g = Math.round((color >>> 8 & 0xFF) * brightness);
+      int b = Math.round((color & 0xFF) * brightness);
+      int a = Math.round(255.0F * clamp(alpha, 0.0F, 1.0F));
+      return a << 24 | Math.min(255, r) << 16 | Math.min(255, g) << 8 | Math.min(255, b);
+   }
+
+   /** Rect shader corner order: bottom-left, top-left, bottom-right, top-right. */
+   private static Vector4i horizontalGradient(int left, int right) {
+      return new Vector4i(left, left, right, right);
+   }
+
+   private static Vector4i verticalGradient(int top, int bottom) {
+      return new Vector4i(bottom, top, bottom, top);
+   }
+
+   /** Draws text so its cap height is centred on {@code centerY} and its width on {@code centerX}. */
+   private void drawCentered(ScreenComponent5 font, String text, float centerX, float centerY, float size, int color) {
+      float x = centerX - this.textWidth(font, text, size) / 2.0F;
+      this.drawText(font, text, x, AimbotComponent5.m_4839(font, centerY, size), size, color, 0.0F);
+   }
+
+   private void renderStarMenu(float mouseX, float mouseY) {
+      float appear = power3Out(clamp((float)elapsedMs(this.f_40) / 450.0F, 0.0F, 1.0F));
+      float landed = clamp((this.starBackground.menuPose() - 0.75F) / 0.25F, 0.0F, 1.0F);
+      float alpha = this.starOpacity * appear * landed;
+      if (alpha <= 0.0F) {
+         return;
+      }
+      float lift = 14.0F * (1.0F - appear * power3Out(landed));
+      float x = STAR_PANEL_X;
+      float y = STAR_PANEL_Y + lift;
+      float w = STAR_PANEL_WIDTH;
+      float h = STAR_PANEL_HEIGHT;
+      int accentLeft = this.starCornerColor(0);
+      int accentRight = this.starCornerColor(2);
+
+      // glass card: soft drop shadow, backdrop blur, dark tinted fill, light top edge
+      AimbotComponent5.m_4859(x, y + 6.0F, w, h, 30.0F, applyOpacity(0xA0000000, alpha));
+      if (alpha >= 0.99F) {
+         AimbotComponent5.m_4858(x, y, w, h, 20.0F, STAR_PANEL_RADIUS, -1);
+      }
+      int fillTop = mixColor(0xC8141419, shade(accentLeft, 0.35F, 0.8F), 0.12F);
+      AimbotComponent5.m_4843(x, y, w, h, STAR_PANEL_RADIUS,
+         verticalGradient(applyOpacity(fillTop, alpha), applyOpacity(0xE00A0A0E, alpha)));
+      AimbotComponent5.m_4872(x, y, w, h, 1.0F, STAR_PANEL_RADIUS,
+         verticalGradient(applyOpacity(0x33FFFFFF, alpha), applyOpacity(0x0AFFFFFF, alpha)));
+
+      // title: SKADI + RECODE in theme colour, accent bar under it
+      ScreenComponent5 font = ArmorDurabilityUtils.m_9589();
+      String first = "SKADI ";
+      String second = "RECODE";
+      float titleCenterY = y + STAR_PANEL_PADDING + STAR_TITLE_SIZE / 2.0F;
+      float titleWidth = this.textWidth(font, first + second, STAR_TITLE_SIZE);
+      float titleX = 960.0F - titleWidth / 2.0F;
+      float titleY = AimbotComponent5.m_4839(font, titleCenterY, STAR_TITLE_SIZE);
+      this.drawText(font, first, titleX, titleY, STAR_TITLE_SIZE, applyOpacity(0xFFFFFFFF, alpha), 0.0F);
+      this.drawText(font, second, titleX + this.textWidth(font, first, STAR_TITLE_SIZE), titleY, STAR_TITLE_SIZE,
+         applyOpacity(mixColor(accentLeft, 0xFFFFFFFF, 0.15F), alpha), 0.0F);
+      float accentWidth = 40.0F;
+      AimbotComponent5.m_4843(960.0F - accentWidth / 2.0F, STAR_ACCENT_Y + lift, accentWidth, 3.0F, 1.5F,
+         horizontalGradient(applyOpacity(accentLeft, alpha), applyOpacity(accentRight, alpha)));
+
+      for (int i = 0; i < STAR_BUTTONS.length; i++) {
+         float bx = starButtonX(i);
+         float by = starButtonY(i) + lift;
+         float bw = starButtonWidth(i);
+         float bh = STAR_BUTTON_HEIGHT;
+         boolean hover = this.backgroundPreference.style == 3 && contains(mouseX, mouseY, bx, by, bw, bh);
+         this.starHover[i] += ((hover ? 1.0F : 0.0F) - this.starHover[i]) * (1.0F - (float)Math.pow(f_79, this.f_42));
+         float hv = clamp(this.starHover[i], 0.0F, 1.0F);
+         boolean exit = i == STAR_BUTTONS.length - 1;
+         int left = exit ? 0xFFE5484D : accentLeft;
+         int right = exit ? 0xFFB4232A : accentRight;
+
+         if (hv > 0.01F) {
+            AimbotComponent5.m_4859(bx, by + 2.0F, bw, bh, 12.0F, applyOpacity(mixColor(left, right, 0.5F), 0.4F * hv * alpha));
+         }
+         // idle: faint glass, hover: theme gradient
+         AimbotComponent5.m_4843(bx, by, bw, bh, STAR_BUTTON_RADIUS, horizontalGradient(
+            applyOpacity(mixColor(0x12FFFFFF, shade(left, 0.85F, 0.9F), hv), alpha),
+            applyOpacity(mixColor(0x12FFFFFF, shade(right, 0.85F, 0.9F), hv), alpha)));
+         AimbotComponent5.m_4854(bx, by, bw, bh, 1.0F, STAR_BUTTON_RADIUS,
+            applyOpacity(mixColor(0x1AFFFFFF, 0x40FFFFFF, hv), alpha));
+         this.drawCentered(font, STAR_BUTTONS[i], bx + bw / 2.0F, by + bh / 2.0F, STAR_LABEL_SIZE,
+            applyOpacity(mixColor(0xB4E6E6EB, 0xFFFFFFFF, hv), alpha));
+      }
+   }
+
+   private boolean clickStarMenu(float mouseX, float mouseY) {
+      for (int i = 0; i < STAR_BUTTONS.length; i++) {
+         if (contains(mouseX, mouseY, starButtonX(i), starButtonY(i), starButtonWidth(i), STAR_BUTTON_HEIGHT)) {
+            switch (i) {
+               case 0 -> this.minecraft.gui.setScreen(new SelectWorldScreen(this));
+               case 1 -> this.minecraft.gui.setScreen(new JoinMultiplayerScreen(this));
+               case 2 -> this.minecraft.gui.setScreen(new Screen_2(this));
+               case 3 -> this.minecraft.gui.setScreen(new OptionsScreen(this, this.minecraft.options, this.minecraft.level != null));
+               default -> this.minecraft.stop();
+            }
+            return true;
+         }
+      }
+      return false;
+   }
+
+   private float viewRight() {
+      return f_13 + this.layoutOffsetX() / this.layoutScale();
+   }
+
    private float backgroundSwitchX() {
-      return f_13 + this.layoutOffsetX() / this.layoutScale() - SWITCH_WIDTH - SWITCH_MARGIN;
+      float shown = this.viewRight() - SWITCH_WIDTH - SWITCH_MARGIN;
+      float hidden = this.viewRight() - SWITCH_TAB - SWITCH_PEEK;
+      float t = clamp(this.switchReveal, 0.0F, 1.0F);
+      float eased = t * t * (3.0F - 2.0F * t);
+      return hidden + (shown - hidden) * eased;
+   }
+
+   /** Slides the plate out while the mouse is over the tab or the plate, back in otherwise. */
+   private void updateSwitchReveal(float y, Vector2f mouse) {
+      float x = this.backgroundSwitchX();
+      boolean hover = contains(mouse.x, mouse.y, x - 10.0F, y - 12.0F, this.viewRight() - x + 10.0F, SWITCH_HEIGHT + 24.0F);
+      float step = this.frameSeconds / SWITCH_REVEAL_SECONDS;
+      this.switchReveal = clamp(this.switchReveal + (hover ? step : -step), 0.0F, 1.0F);
    }
 
    private void renderBackgroundSwitch(float x, float y, float mouseX, float mouseY) {
-      AimbotComponent5.m_4817(x, y, SWITCH_WIDTH, SWITCH_HEIGHT, 12.0F, mixColor(0xCB101216, 0xCF0C1F35, this.winterOpacity));
-      AimbotComponent5.m_4854(x, y, SWITCH_WIDTH, SWITCH_HEIGHT, 1.0F, 12.0F, mixColor(0x597F8790, 0x718EC8E7, this.winterOpacity));
+      float reveal = clamp(this.switchReveal, 0.0F, 1.0F);
+      int accent = this.mainColor();
+      AimbotComponent5.m_4858(x, y, SWITCH_WIDTH, SWITCH_HEIGHT, 16.0F, 12.0F, -1);
+      AimbotComponent5.m_4859(x, y + 3.0F, SWITCH_WIDTH, SWITCH_HEIGHT, 14.0F, applyOpacity(0x66000000, 0.4F + 0.6F * reveal));
+      AimbotComponent5.m_4817(x, y, SWITCH_WIDTH, SWITCH_HEIGHT, 12.0F,
+         mixColor(mixColor(0xCB101216, 0xCF0C1F35, this.winterOpacity), 0xD20E0E13, this.starOpacity));
+      AimbotComponent5.m_4854(x, y, SWITCH_WIDTH, SWITCH_HEIGHT, 1.0F, 12.0F,
+         mixColor(mixColor(0x597F8790, 0x718EC8E7, this.winterOpacity), 0x2EFFFFFF, this.starOpacity));
+
+      // tab: 2x2 "styles" glyph, the cell of the active style lit with the accent colour
+      float iconX = x + SWITCH_TAB * 0.5F;
+      float iconY = y + SWITCH_HEIGHT * 0.5F;
+      float cell = 7.0F;
+      float gap = 3.0F;
+      int active = this.backgroundPreference.style - 1;
+      for (int i = 0; i < 4; i++) {
+         float cx = iconX - cell - gap * 0.5F + (i % 2) * (cell + gap);
+         float cy = iconY - cell - gap * 0.5F + (i / 2) * (cell + gap);
+         int color = i == active ? accent : (i == 3 ? 0x33FFFFFF : 0x73FFFFFF);
+         AimbotComponent5.m_4817(cx, cy, cell, cell, 2.0F, color);
+      }
+      AimbotComponent5.m_4817(x + SWITCH_TAB, y + 11.0F, 1.0F, SWITCH_HEIGHT - 22.0F, 0.0F, applyOpacity(0x26FFFFFF, reveal));
+
+      // the rest fades in as the plate slides out
+      float content = clamp((reveal - 0.25F) / 0.6F, 0.0F, 1.0F);
+      if (content <= 0.0F) {
+         return;
+      }
       ScreenComponent5 font = ArmorDurabilityUtils.m_9589();
-      this.drawText(font, "BACKGROUND", x + 15.0F, y + 13.0F, 15.0F, 0xFFD2E0EE, 0.0F);
+      this.drawText(font, "STYLE", x + SWITCH_TAB + 12.0F, AimbotComponent5.m_4839(font, iconY, 15.0F), 15.0F,
+         applyOpacity(0xFFD2E0EE, content), 0.0F);
       float segmentsX = x + SWITCH_SEGMENT_OFFSET;
-      AimbotComponent5.m_4817(segmentsX + this.winterOpacity * SWITCH_SEGMENT_WIDTH + 2.0F,
-         y + 5.0F, SWITCH_SEGMENT_WIDTH - 4.0F, SWITCH_HEIGHT - 10.0F, 8.0F, mixColor(0xFF424650, 0xFF35617B, this.winterOpacity));
-      for (int i = 0; i < 2; i++) {
+      int indicator = mixColor(mixColor(0xFF424650, 0xFF35617B, this.winterOpacity),
+         mixColor(ThemeEditor.m_3820(ThemeColorRole.MAIN), 0xFF000000, 0.45F), this.starOpacity);
+      AimbotComponent5.m_4817(segmentsX + this.switchPosition * SWITCH_SEGMENT_WIDTH + 2.0F,
+         y + 5.0F, SWITCH_SEGMENT_WIDTH - 4.0F, SWITCH_HEIGHT - 10.0F, 8.0F, applyOpacity(indicator, content));
+      for (int i = 0; i < STYLE_COUNT; i++) {
          float segmentX = segmentsX + i * SWITCH_SEGMENT_WIDTH;
          boolean hover = contains(mouseX, mouseY, segmentX, y, SWITCH_SEGMENT_WIDTH, SWITCH_HEIGHT);
-         String label = i == 0 ? "1" : "2";
-         float labelX = segmentX + (SWITCH_SEGMENT_WIDTH - this.textWidth(font, label, 18.0F)) * 0.5F;
-         float selected = i == 0 ? 1.0F - this.winterOpacity : this.winterOpacity;
+         String label = String.valueOf(i + 1);
+         float selected = clamp(1.0F - Math.abs(this.switchPosition - i), 0.0F, 1.0F);
          int tint = hover ? 0xFFFFFFFF : mixColor(0xFF95A6B8, 0xFFF0FAFF, selected);
-         this.drawText(font, label, labelX, y + 11.0F, 18.0F, tint, 0.0F);
+         float labelX = segmentX + (SWITCH_SEGMENT_WIDTH - this.textWidth(font, label, 18.0F)) * 0.5F;
+         this.drawText(font, label, labelX, AimbotComponent5.m_4839(font, iconY, 18.0F), 18.0F, applyOpacity(tint, content), 0.0F);
       }
    }
 
@@ -408,7 +648,9 @@ public final class Screen_1 extends Screen implements MinecraftContext {
       float x = SERVER_X, y = SERVER_Y, w = SERVER_WIDTH, h = SERVER_HEIGHT;
       boolean hover = contains(mouseX, mouseY, x, y, w, h);
       boolean highlight = hover && lastServer != null;
-      AimbotComponent5.m_4858(x, y, w, h, 18, 14, -1);
+      if (this.textAlpha >= 0.99F) {
+         AimbotComponent5.m_4858(x, y, w, h, 18, 14, -1);
+      }
       AimbotComponent5.m_4817(x, y, w, h, 14, mixColor(highlight ? 0xBB29251F : 0xAA151515,
          highlight ? 0xD52A4C63 : 0xC315263F, this.winterOpacity));
       AimbotComponent5.m_4854(x, y, w, h, 1, 14, mixColor(highlight ? 0x99FFA620 : 0x443F3F3F,
@@ -507,6 +749,9 @@ public final class Screen_1 extends Screen implements MinecraftContext {
    }
 
    private void drawText(ScreenComponent5 var1, String var2, float var3, float var4, float var5, int var6, float var7) {
+      if (this.textAlpha < 1.0F) {
+         var6 = applyOpacity(var6, this.textAlpha);
+      }
       if (var7 == 0.0F) {
          AimbotComponent5.m_4857(var1, var2, var3, var4, var5, var6, 0.0F, f_122, 1.0F);
       } else {
@@ -576,9 +821,14 @@ public final class Screen_1 extends Screen implements MinecraftContext {
 
       float switchX = this.backgroundSwitchX() + SWITCH_SEGMENT_OFFSET;
       float switchY = SWITCH_MARGIN - this.layoutOffsetY() / this.layoutScale();
-      if (contains(var3.x, var3.y, switchX, switchY, 2.0F * SWITCH_SEGMENT_WIDTH, SWITCH_HEIGHT)) {
-         this.backgroundPreference.select(var3.x >= switchX + SWITCH_SEGMENT_WIDTH);
+      if (this.switchReveal > 0.6F && contains(var3.x, var3.y, switchX, switchY, STYLE_COUNT * SWITCH_SEGMENT_WIDTH, SWITCH_HEIGHT)) {
+         int segment = (int)((var3.x - switchX) / SWITCH_SEGMENT_WIDTH);
+         this.backgroundPreference.select(Math.max(0, Math.min(STYLE_COUNT - 1, segment)) + 1);
          return true;
+      }
+
+      if (this.backgroundPreference.style == 3) {
+         return this.clickStarMenu(var3.x, var3.y);
       }
 
       if (this.lastServer != null && contains(var3.x, var3.y, SERVER_X, SERVER_Y, SERVER_WIDTH, SERVER_HEIGHT)) {
@@ -628,16 +878,17 @@ public final class Screen_1 extends Screen implements MinecraftContext {
 
    private static final class BackgroundPreference extends ConfigStorage {
       private static final BackgroundPreference INSTANCE = new BackgroundPreference();
-      private boolean winter;
+      /** 1 = cave, 2 = winter, 3 = star menu (Excellent style). */
+      private int style = 1;
 
       private BackgroundPreference() {
          super("config/skadi", "main-menu.json");
          this.m_5560();
       }
 
-      private void select(boolean winter) {
-         if (this.winter != winter) {
-            this.winter = winter;
+      private void select(int style) {
+         if (this.style != style) {
+            this.style = style;
             this.m_5559();
          }
       }
@@ -647,14 +898,15 @@ public final class Screen_1 extends Screen implements MinecraftContext {
          String saved = this.m_5557();
          if (!saved.isBlank()) {
             JsonObject config = JsonParser.parseString(saved).getAsJsonObject();
-            this.winter = config.has("background") && config.get("background").getAsInt() == 2;
+            int background = config.has("background") ? config.get("background").getAsInt() : 1;
+            this.style = Math.max(1, Math.min(STYLE_COUNT, background));
          }
       }
 
       @Override
       protected void m_809() {
          JsonObject config = new JsonObject();
-         config.addProperty("background", this.winter ? 2 : 1);
+         config.addProperty("background", this.style);
          this.m_5558(config);
       }
    }
