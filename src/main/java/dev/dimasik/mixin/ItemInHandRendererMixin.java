@@ -332,7 +332,7 @@ public abstract class ItemInHandRendererMixin {
       SubmitNodeCollector var10,
       int var11
    ) {
-      if (!CameraTransformUtils.m_5499()) {
+      if (!CameraTransformUtils.m_5499() || !SwingAnimations.isAnimatedStack(var7)) {
          this.submitArmWithItem(var2, var3, var4, var5, var6, var7, var8, var9, var10, var11);
       } else if (!var2.isScoping()) {
          var7 = ItemInHandUtils2.m_9508(var7);
@@ -365,6 +365,8 @@ public abstract class ItemInHandRendererMixin {
          var9.pushPose();
          ViewModel var33 = DimasikClient.m_9057().m_9049().m_2801().m_3546();
          boolean var16 = var33 != null && var33.m_776();
+         // Screen-aligned frame of the hand render, captured before HMI scene/hand poses rotate it.
+         org.joml.Matrix4f hmiViewModelBase = var16 ? new org.joml.Matrix4f(var9.last().pose()) : null;
 
          if (var2 instanceof LivingEntityMixinAccess var17) {
             this.hmiMainHandSwingProgress = var17.hMI5_0$getMainHandSwingProgress(var3);
@@ -430,8 +432,8 @@ public abstract class ItemInHandRendererMixin {
          var9.popPose();
          var9.pushPose();
          if (var16) {
-             var33.m_2865(var5, var7, var9);
-            var33.m_2849(var5, true, var9);
+            var33.m_2865(var5, var7, var9, hmiViewModelBase);
+            var33.m_2849(var5, true, var9, hmiViewModelBase);
          }
 
          Block var21 = Block.byItem(var7.getItem());
@@ -946,7 +948,8 @@ public abstract class ItemInHandRendererMixin {
          if (var2 == null || !var2.m_776() || var2.f_24134.m_7568(f_36598)) {
             return false;
          } else if (var2.f_24134.m_7568(f_36599)) {
-            return true;
+            // HMI replaces the whole hand render for weapons; the vanilla path only runs for non-weapons.
+            return false;
          } else {
             return !var2.m_7285() ? false : !var2.f_24141.m_8768() || DimasikClient.m_9057().m_9049().m_2801().m_3576().m_1114() != null;
          }

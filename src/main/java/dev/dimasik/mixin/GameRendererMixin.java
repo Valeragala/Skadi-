@@ -1,6 +1,7 @@
 package dev.dimasik.mixin;
 
 import dev.dimasik.client.system.render.GuiRenderer;
+import dev.dimasik.client.system.bot.gui.BotControlScreen;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -24,6 +25,7 @@ import dev.dimasik.client.system.combat.GhostHitAccess;
 import dev.dimasik.client.system.visual.BeautifulComponent;
 import dev.dimasik.client.system.combat.AimAssistComponent;
 import dev.dimasik.client.system.combat.AimAssistUtils2;
+import dev.dimasik.client.system.ui.ClickGuiHologram;
 import dev.dimasik.client.system.ui.UiRenderUtils;
 import dev.dimasik.client.system.render.GameRendererAccess;
 import dev.dimasik.client.system.core.MixinUtils;
@@ -79,6 +81,7 @@ public class GameRendererMixin implements GameRendererAccess {
 
    @Inject(method = "render", at = @At("HEAD"))
    private void hmiDeltaTime(DeltaTracker var1, boolean var2, CallbackInfo var3) {
+      dev.dimasik.client.system.render.VisualUpload.beginFrame();
       dev.dimasik.client.system.neural.NeuroTraining.get().captureFrame(this.minecraft);
       dev.dimasik.client.system.neural.v2.NeuroTraining.get().captureFrame(this.minecraft);
       // System AimAssist integrates elapsed time per rendered frame, before camera setup.
@@ -279,6 +282,7 @@ public class GameRendererMixin implements GameRendererAccess {
 
          DimasikClient.m_9057().m_9051().m_9708(new BeautifulComponent(var1));
          GhostHitAccess.m_885().m_884();
+         ClickGuiHologram.get().render(var1);
       }
    }
 
@@ -345,7 +349,10 @@ public class GameRendererMixin implements GameRendererAccess {
 
    @Inject(method = "mainRenderTarget", at = @At("RETURN"), cancellable = true)
    private void routeHandsFramebuffer(CallbackInfoReturnable<RenderTarget> var1) {
-      if (Rain.m_6679() && Rain.m_6653() != null) {
+      RenderTarget hologram = ClickGuiHologram.captureTarget();
+      if (hologram != null) {
+         var1.setReturnValue(hologram);
+      } else if (Rain.m_6679() && Rain.m_6653() != null) {
          var1.setReturnValue(Rain.m_6653());
       } else if (ViewModel.f_7981 && ViewModel.f_7982 != null) {
          var1.setReturnValue(ViewModel.f_7982);
@@ -365,6 +372,8 @@ public class GameRendererMixin implements GameRendererAccess {
    @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/GuiRenderer;render()V"))
    private void dimasik$extractGuiBeforeDrawing(DeltaTracker var1, boolean var2, CallbackInfo var3) {
       boolean var4 = this.minecraft.isGameLoadFinished();
-      this.minecraft.gui.extractRenderState(var1, var4 && var2 && this.minecraft.level != null, var4);
+      boolean botScreen = this.minecraft.gui.screen() instanceof BotControlScreen;
+      this.minecraft.gui.extractRenderState(var1, var4 && var2 && this.minecraft.level != null && !botScreen, var4);
+      ClickGuiHologram.get().renderOnScreen();
    }
 }

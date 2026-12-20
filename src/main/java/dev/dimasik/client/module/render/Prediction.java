@@ -1,5 +1,7 @@
 package dev.dimasik.client.module.render;
 
+import dev.dimasik.client.module.misc.Optimization;
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.IndexType;
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
@@ -487,6 +489,21 @@ public class Prediction extends Module {
       this.m_8246(var3, var4, this.f_29021);
    }
 
+   private List<QX6pmX0SMjEAzWM2> lastInputs = List.of();
+   private final List<UZPSwEAHff6Ihskq> heldPaths = new ArrayList<>();
+
+   private boolean sameInputs(List<QX6pmX0SMjEAzWM2> inputs) {
+      if (inputs.size() != lastInputs.size()) return false;
+      for (int i = 0; i < inputs.size(); i++) {
+         var a = inputs.get(i);
+         var b = lastInputs.get(i);
+         if (a.spec() != b.spec() || a.source() != b.source() || a.handheld() != b.handheld()
+            || a.info() != b.info() || !a.origin().equals(b.origin()) || !a.velocity().equals(b.velocity())
+            || !ItemStack.matches(a.item(), b.item())) return false;
+      }
+      return true;
+   }
+
    private void m_8232(float var1) {
       boolean brokke = this.predictionMode.m_7568("2");
       if (brokke != this.previousBrokkeMode) {
@@ -495,13 +512,23 @@ public class Prediction extends Module {
          this.f_29029.clear();
          this.previousBrokkeMode = brokke;
       }
-      if (!brokke) {
-         for (Prediction.QX6pmX0SMjEAzWM2 var3 : this.m_8237(var1)) {
-            this.m_8262(this.f_29025, var3);
+      long var6 = f_11537.level.getGameTime();
+      if (!brokke && Optimization.optimizeVisuals()) {
+         var inputs = this.m_8237(var1);
+         if (var6 != f_29027 || !sameInputs(inputs)) {
+            heldPaths.clear();
+            for (var input : inputs) this.m_8262(heldPaths, input);
+            lastInputs = inputs;
+         }
+         this.f_29025.addAll(heldPaths);
+      } else {
+         lastInputs = List.of();
+         heldPaths.clear();
+         if (!brokke) {
+            for (var input : this.m_8237(var1)) this.m_8262(this.f_29025, input);
          }
       }
 
-      long var6 = f_11537.level.getGameTime();
       if (var6 != this.f_29027) {
          this.f_29027 = var6;
          this.m_8265();
@@ -524,19 +551,45 @@ public class Prediction extends Module {
    }
 
    private int m_8234(BufferBuilder var1, Matrix4f var2, Vec3 var3, Prediction.UZPSwEAHff6Ihskq var4) {
-      Prediction.j9JQSWFPqFuDSo5c var5 = this.m_8257(var4.item());
-      Vec3 var6_norm = var4.normal() == null ? new Vec3(0.0, 1.0, 0.0) : var4.normal();
-      Vec3 var7 = var6_norm.cross(Math.abs(var6_norm.y) > f_29115 ? new Vec3(1.0, 0.0, 0.0) : new Vec3(0.0, 1.0, 0.0));
-      if (var7.lengthSqr() < f_29116) {
-         var7 = new Vec3(1.0, 0.0, 0.0);
-      } else {
-         var7 = var7.normalize();
+      Prediction.j9JQSWFPqFuDSo5c potion = this.m_8257(var4.item());
+      Vec3 center = var4.impact();
+      double radius = potion.radius();
+      // Splash potions search up to two blocks vertically; lingering clouds are low.
+      double height = var4.item().is(Items.LINGERING_POTION) ? 0.5 : 2.0;
+      int fillColor = this.m_8274(potion.color(), 65);
+      int edgeColor = this.m_8274(potion.color(), 190);
+      int count = 0;
+      int segments = 48;
+      int bands = 12;
+      Vec3 relativeCenter = center.subtract(var3).add(0.0, 0.025, 0.0);
+      // The box shader is brightest at v=0.5; keeping that coordinate constant
+      // gives the dome a uniform translucent fill instead of a striped surface.
+      for (int band = 0; band < bands; band++) {
+         double lower = Math.PI * 0.5 * band / bands;
+         double upper = Math.PI * 0.5 * (band + 1) / bands;
+         for (int i = 0; i < segments; i++) {
+            double a = Math.PI * 2.0 * i / segments;
+            double b = Math.PI * 2.0 * (i + 1) / segments;
+            this.m_8240(var1, var2, potionDomePoint(relativeCenter, radius, height, lower, a), 0.5F, 0.5F, fillColor);
+            this.m_8240(var1, var2, potionDomePoint(relativeCenter, radius, height, lower, b), 0.5F, 0.5F, fillColor);
+            this.m_8240(var1, var2, potionDomePoint(relativeCenter, radius, height, upper, b), 0.5F, 0.5F, fillColor);
+            this.m_8240(var1, var2, potionDomePoint(relativeCenter, radius, height, upper, a), 0.5F, 0.5F, fillColor);
+            count += 4;
+         }
       }
-      Vec3 var8 = var6_norm.cross(var7).normalize();
-      Vec3 var6 = var4.impact().subtract(var3).add(var6_norm.scale(f_29083));
-      double var9 = var5.radius();
-      int var11 = this.m_8242(var1, var2, var6, var7, var8, 0.0, var9, f_29084, f_29085, this.m_8274(var5.color(), 24));
-      return var11 + this.m_8242(var1, var2, var6, var7, var8, var9 - f_29086, var9 + f_29087, 0.0F, 1.0F, this.m_8274(var5.color(), 200));
+      for (int i = 0; i < segments; i++) {
+         double a = Math.PI * 2.0 * i / segments;
+         double b = Math.PI * 2.0 * (i + 1) / segments;
+         count += this.m_8259(var1, var2, var3,
+            center.add(radius * Math.cos(a), 0.025, radius * Math.sin(a)),
+            center.add(radius * Math.cos(b), 0.025, radius * Math.sin(b)), edgeColor);
+      }
+      return count;
+   }
+
+   private static Vec3 potionDomePoint(Vec3 center, double radius, double height, double latitude, double angle) {
+      double ringRadius = radius * Math.cos(latitude);
+      return center.add(ringRadius * Math.cos(angle), height * Math.sin(latitude), ringRadius * Math.sin(angle));
    }
 
    private void m_8235(Matrix4f var1, Vec3 var2, float var3) {
@@ -546,13 +599,22 @@ public class Prediction extends Module {
       for (Prediction.UZPSwEAHff6Ihskq var7 : this.f_29025) {
          if (var7.spec() == f_29012) {
             var5 += this.m_8228(var4, var1, var2, var7, var3);
-            if (var7.impact() != null && this.m_8255(var7)) {
-               var5 += this.m_8234(var4, var1, var2, var7);
-            }
          }
       }
 
       this.m_8246(var4, var5, this.f_29022);
+      this.renderPotionDomes(var1, var2);
+   }
+
+   private void renderPotionDomes(Matrix4f matrix, Vec3 camera) {
+      BufferBuilder buffer = AmbienceSession3.m_4161().m_4162(PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+      int count = 0;
+      for (Prediction.UZPSwEAHff6Ihskq trajectory : this.f_29025) {
+         if (trajectory.impact() != null && this.m_8255(trajectory)) {
+            count += this.m_8234(buffer, matrix, camera, trajectory);
+         }
+      }
+      this.m_8246(buffer, count, this.f_29021);
    }
 
    private static RenderPipeline m_8236(String var0, CompareOp var1) {
@@ -653,6 +715,8 @@ public class Prediction extends Module {
    }
 
    private void m_8243() {
+      lastInputs = List.of();
+      heldPaths.clear();
       this.f_29025.clear();
       this.f_29029.clear();
       this.f_29028 = f_11537.level;
@@ -671,7 +735,7 @@ public class Prediction extends Module {
          if (var2 == 0) {
             var4.close();
          } else {
-            GpuBuffer var5 = null;
+            VisualUpload var5 = null;
 
             try {
                DrawState var6 = var4.drawState();
@@ -679,7 +743,7 @@ public class Prediction extends Module {
                AutoStorageIndexBuffer var8 = RenderSystem.getSequentialBuffer(var6.primitiveTopology());
                GpuBuffer var9 = var8.getBuffer(var7);
                IndexType var10 = var8.type();
-               var5 = RenderSystem.getDevice().createBuffer(() -> f_29181, 32, var4.vertexBuffer());
+               var5 = VisualUpload.upload(() -> f_29181, 32, var4.vertexBuffer());
                RenderTarget var11 = f_11537.gameRenderer.mainRenderTarget();
                CommandEncoder var12 = RenderSystem.getDevice().createCommandEncoder();
                RenderPass var13 = var12.createRenderPass(
@@ -758,6 +822,7 @@ public class Prediction extends Module {
             if (source instanceof ThrownEnderpearl || source instanceof ThrownTrident || source instanceof Snowball || source instanceof AbstractArrow || source instanceof AbstractThrownPotion) paths.add(trajectory.path());
          }
          PredictionGlowRenderer.render(var1, paths);
+         this.renderPotionDomes(var1.m_5006().last().pose(), f_11537.gameRenderer.mainCamera().position());
          return;
       }
       Vec3 var2 = f_11537.gameRenderer.mainCamera().position();

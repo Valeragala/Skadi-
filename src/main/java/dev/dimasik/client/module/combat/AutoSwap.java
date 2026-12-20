@@ -12,8 +12,6 @@ import dev.dimasik.client.system.core.ModuleEntry;
 import dev.dimasik.client.system.inventory.ArrowSwapComponent;
 import dev.dimasik.client.system.movement.AirStuckComponent;
 import dev.dimasik.client.system.event.AhEvent;
-import dev.dimasik.client.system.movement.AirStuckComponent2;
-import dev.dimasik.client.system.inventory.AutoSwapComponent;
 import dev.dimasik.client.system.event.AhEvent3;
 import dev.dimasik.client.system.combat.AimAssistEvent;
 import dev.dimasik.client.system.event.AhEvent2;
@@ -30,6 +28,7 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.component.ItemLore;
 import dev.dimasik.client.system.combat.BrokkeHolyTotem;
+import dev.dimasik.client.system.combat.BrokkeItemUtility;
 import net.minecraft.nbt.SnbtPrinterTagVisitor;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
@@ -41,7 +40,10 @@ import net.minecraft.world.item.Items;
 
 public class AutoSwap extends Module {
    private final MultiChoiceSetting implementation = new MultiChoiceSetting("Реализация", new ModuleEntry("Default"), new ModuleEntry("HolyWorld"));
-   private final IntegerSetting immortalityKey = new IntegerSetting("Свап сферы Имморталити", -1).m_822(() -> implementation.m_7568("HolyWorld"));
+   private final CheckboxSetting separateSwaps = new CheckboxSetting("Отдельные свапы", false).m_822(() -> implementation.m_7568("HolyWorld"));
+   private final IntegerSetting immortalityKey = (IntegerSetting)new IntegerSetting("Свап Сферы Имморталити", -1)
+      .m_822(() -> implementation.m_7568("HolyWorld") && separateSwaps.m_8768())
+      .withConfigKey("Свап сферы Имморталити");
    private long lastHolySwap;
    private static final String f_25192 = "minecraft:player_head@count=1#746f5fd026d01d8bf903146741d073afd590a109d4e459a9019a1d5f76571356";
    private final MultiChoiceSetting f_25193;
@@ -59,6 +61,7 @@ public class AutoSwap extends Module {
    private final AntiServerSwapComponent f_25205;
    private final AirStuckComponent f_25206;
    private int f_25207;
+   private int pendingTripleSwap = -1;
    private final ItemStack[] f_25208;
    private final String[] f_25209;
    private final AhEvent2<AhEvent3> f_25210;
@@ -271,27 +274,40 @@ public class AutoSwap extends Module {
 
    public void m_7503(int var1) {
       if (var1 >= 0 && var1 < this.f_25208.length && !this.f_25208[var1].isEmpty() && !this.m_7529(this.f_25208[var1])) {
-         if (!this.m_7495(this.f_25208[var1], this.f_25209[var1])) {
-            ItemStack var2 = this.f_25208[var1].copy();
-            String var3 = this.f_25209[var1];
-            if (this.m_7490(var2, var3) != -1) {
-               boolean[] var4 = new boolean[]{false};
-               int var5 = DimasikClient.m_9057().m_9049().m_2801().m_3455().m_5153().m_8768().intValue();
-               AutoSwapComponent.m_2792(() -> {
-                  if (!this.m_7495(var2, var3)) {
-                     int var4x = this.m_7490(var2, var3);
-                     if (var4x != -1) {
-                        AirStuckComponent2.m_2129(40, var4x);
-                        var4[0] = true;
-                     }
-                  }
-               }, () -> {
-                  if (var4[0] && f_11537.player != null) {
-                     this.m_7519();
-                  }
-               }, var5);
+         this.pendingTripleSwap = var1;
+      }
+   }
+
+   private boolean swapBusy() {
+      return this.f_25205.m_914().stream().anyMatch(swap -> f_25242.equals(swap.m_904()));
+   }
+
+   private boolean canSwapNow() {
+      return f_11537.player != null && f_11537.level != null && f_11537.gameMode != null
+         && f_11537.player.isAlive() && f_11537.player.containerMenu == f_11537.player.inventoryMenu
+         && f_11537.player.inventoryMenu.getCarried().isEmpty();
+   }
+
+   private void processTripleSwap() {
+      int selected = this.pendingTripleSwap;
+      this.pendingTripleSwap = -1;
+      ItemStack wanted = this.f_25208[selected].copy();
+      String name = this.f_25209[selected];
+      if (this.m_7495(wanted, name) || this.m_7490(wanted, name) == -1) return;
+      Runnable swap = () -> {
+         if (this.canSwapNow() && !this.m_7495(wanted, name)) {
+            int slot = this.m_7490(wanted, name);
+            if (slot != -1) {
+               this.f_25205.m_925(40, slot);
+               this.m_7519();
             }
          }
+      };
+      if (DimasikClient.m_9057().m_9049().m_2801().m_3455().m_5152().m_7568(f_25240)) {
+         this.f_25205.m_923(f_25242, swap, this.f_25205::m_921);
+      } else {
+         swap.run();
+         this.f_25205.m_921();
       }
    }
 
@@ -318,9 +334,15 @@ public class AutoSwap extends Module {
          if (var1.m_2116() != 1 || f_11537.player == null || f_11537.level == null || f_11537.gui.screen() != null || f_11537.player.containerMenu != f_11537.player.inventoryMenu || !f_11537.player.inventoryMenu.getCarried().isEmpty() || System.currentTimeMillis() - lastHolySwap < 150L) return;
          if (DimasikClient.m_9057().m_9049().m_2801().m_3482().isProtecting()) return;
          int slot = -1;
-         if (f_25201.m_8768() >= 0 && var1.m_2117() == f_25201.m_8768()) slot = findHolySpecial(false);
-         else if (immortalityKey.m_8768() >= 0 && var1.m_2117() == immortalityKey.m_8768()) slot = findHolySpecial(true);
-         else if (f_25200.m_8768() >= 0 && var1.m_2117() == f_25200.m_8768()) slot = findHolyDuo();
+         boolean separate = this.separateSwaps.m_8768();
+         if (separate && f_25201.m_8768() >= 0 && var1.m_2117() == f_25201.m_8768()) {
+            slot = findHolySpecial(false);
+         } else if (separate && immortalityKey.m_8768() >= 0 && var1.m_2117() == immortalityKey.m_8768()) {
+            slot = findHolySpecial(true);
+         } else if (f_25200.m_8768() >= 0 && var1.m_2117() == f_25200.m_8768()) {
+            slot = findHolyDuo();
+         }
+
          if (slot >= 0) { f_25207 = slot; lastHolySwap = System.currentTimeMillis(); }
          return;
       }
@@ -362,17 +384,19 @@ public class AutoSwap extends Module {
          }
       }
 
-      if (f_11537.gui.screen() == null) {
-         if (this.f_25203) {
+      if (f_11537.gui.screen() == null && this.canSwapNow()) {
+         if (this.f_25203 && this.f_25207 == -1 && !this.swapBusy()) {
             this.m_7527();
          }
 
-         if (this.f_25207 != -1) {
+         if (this.f_25207 != -1 && !this.swapBusy()) {
             if (DimasikClient.m_9057().m_9049().m_2801().m_3455().m_5152().m_7568(f_25240)) {
                this.m_7499();
             } else if (DimasikClient.m_9057().m_9049().m_2801().m_3455().m_5152().m_7568(f_25241)) {
                this.m_7510();
             }
+         } else if (this.f_25207 == -1 && this.pendingTripleSwap != -1 && !this.swapBusy()) {
+            this.processTripleSwap();
          }
       }
    }
@@ -380,132 +404,168 @@ public class AutoSwap extends Module {
    private static CompoundTag getNBT(ItemStack stack) { return BrokkeHolyTotem.getNBT(stack); }
    private static String donNBT(ItemStack stack) { return BrokkeHolyTotem.donNBT(stack); }
 public static int getSphereSpeed(ItemStack stack) {
-      if (stack != null && !stack.isEmpty()) {
-         CompoundTag tag = getNBT(stack);
-         if (tag != null && tag.contains("sphereEffect")) {
-            CompoundTag eff = tag.getCompound("sphereEffect").orElse(null);
-            if (eff != null) {
-               String effects = eff.getString("effects").orElse("");
-               int idx = effects.indexOf("hms-speed");
-               if (idx != -1) {
-                  int lvlIdx = effects.indexOf("\"lvl\":", idx);
-                  if (lvlIdx != -1) {
-                     int start = lvlIdx + 6;
-                     int end = start;
-
-                     while (end < effects.length() && Character.isDigit(effects.charAt(end))) {
-                        end++;
-                     }
-
-                     if (end > start) {
-                        try {
-                           return Integer.parseInt(effects.substring(start, end));
-                        } catch (Exception var10) {
-                           // Ignore malformed sphere level.
-                        }
-                     }
-                  }
-               }
-            }
-         }
-
-         ItemLore lore = stack.get(DataComponents.LORE);
-         if (lore != null) {
-            for (Component line : lore.lines()) {
-               String str = line.getString();
-               if (str.toLowerCase(Locale.ROOT).contains("скорост")) {
-                  for (char c : str.toCharArray()) {
-                     if (Character.isDigit(c)) {
-                        return Character.getNumericValue(c);
-                     }
-                  }
-               }
-            }
-         }
-
-         return 0;
-      } else {
-         return 0;
-      }
+      return BrokkeItemUtility.getSphereSpeed(stack);
    }
-public static boolean isSphere(ItemStack stack) {
-      if (stack != null && !stack.isEmpty() && stack.is(Items.PLAYER_HEAD)) {
-         String name = stack.getHoverName().getString().toLowerCase(Locale.ROOT);
-         if (!name.contains("сфер") && !name.contains("sphere")) {
-            CompoundTag tag = getNBT(stack);
-            if (tag != null) {
-               if (tag.contains("sphereEffect")) {
-                  return true;
-               }
 
-               String don = donNBT(stack).toLowerCase(Locale.ROOT);
-               if (don.startsWith("sph-") || don.startsWith("sphere-") || don.startsWith("attribute-item-s")) {
-                  return true;
-               }
-            }
-
-            ItemLore lore = stack.get(DataComponents.LORE);
-            if (lore != null) {
-               for (Component line : lore.lines()) {
-                  String str = line.getString().toLowerCase(Locale.ROOT);
-                  if (str.contains("сфер") || str.contains("sphere")) {
-                     return true;
-                  }
-               }
-            }
-
-            return false;
-         } else {
-            return true;
-         }
-      } else {
-         return false;
-      }
+   public static boolean isSphere(ItemStack stack) {
+      return BrokkeItemUtility.isSphere(stack);
    }
+
+   private static final int OFFHAND_SLOT = 45;
+   /** Brokke sorts the offhand first so it can then be rejected as a swap target. */
+   private static final int OFFHAND_BONUS = 199;
+
+   /** Picks the Cerberus or Immortality sphere Brokke's separate binds would take. */
    private int findHolySpecial(boolean immortality) {
+      int best = -1;
+      int bestFactor = Integer.MAX_VALUE;
+
       for (int i = 0; i < 36; i++) {
          ItemStack stack = f_11537.player.getInventory().getItem(i);
-         if (!stack.is(Items.PLAYER_HEAD)) continue;
-         String name = stack.getHoverName().getString().toLowerCase(Locale.ROOT);
-         if (immortality ? name.contains("имморталити") || name.contains("immortality") : name.contains("цербер") || name.contains("cerber")) return m_7507(i);
+         if (stack.isEmpty()) {
+            continue;
+         }
+
+         boolean match = immortality ? BrokkeItemUtility.isImmortality(stack) : BrokkeItemUtility.isCerber(stack);
+         if (!match) {
+            continue;
+         }
+
+         int factor = BrokkeItemUtility.bestFactor(stack);
+         if (best == -1 || factor < bestFactor) {
+            best = i;
+            bestFactor = factor;
+         }
       }
-      return -1;
+
+      return best == -1 ? -1 : this.m_7507(best);
    }
 
+   /**
+    * Brokke's duo swap: both slots set to spheres gets the dedicated sphere rotation,
+    * anything else picks the best-ranked item of each mode and alternates between them.
+    */
    private int findHolyDuo() {
-      String first = f_25194.m_7564().m_1181(), second = f_25195.m_7564().m_1181();
-      ItemStack offhand = f_11537.player.getOffhandItem();
-      if (first.equals("Сфера, Шар") && second.equals("Сфера, Шар")) {
-         int speedSlot = -1, combatSlot = -1, secondCombat = -1;
-         boolean offIsSpeed = holyMatches(offhand, first) && getSphereSpeed(offhand) >= 3;
-         for (int i = 0; i < 36; i++) {
-            ItemStack stack = f_11537.player.getInventory().getItem(i);
-            if (!holyMatches(stack, first) || ItemStack.isSameItemSameComponents(stack, offhand)) continue;
-            if (getSphereSpeed(stack) >= 3) {
-               if (speedSlot < 0 || getSphereSpeed(stack) > getSphereSpeed(f_11537.player.getInventory().getItem(speedSlot))) speedSlot = i;
-            } else if (combatSlot < 0) combatSlot = i;
-            else if (secondCombat < 0) secondCombat = i;
-         }
-         if (offIsSpeed && combatSlot >= 0) return m_7507(combatSlot);
-         if (!offIsSpeed && speedSlot >= 0) return m_7507(speedSlot);
-         if (holyMatches(offhand, first) && combatSlot >= 0) return m_7507(combatSlot);
-         if (combatSlot >= 0 && secondCombat >= 0) return m_7507(combatSlot);
-         return -1;
+      String first = f_25194.m_7564().m_1181();
+      String second = f_25195.m_7564().m_1181();
+      if ("Сфера, Шар".equals(first) && "Сфера, Шар".equals(second)) {
+         return this.findHolySphere();
       }
-      String target = holyMatches(offhand, first) ? second : first;
-      for (int i = 0; i < 36; i++) if (holyMatches(f_11537.player.getInventory().getItem(i), target)) return m_7507(i);
-      if (!holyMatches(offhand, first)) for (int i = 0; i < 36; i++) if (holyMatches(f_11537.player.getInventory().getItem(i), second)) return m_7507(i);
-      return -1;
+
+      ItemStack offhand = f_11537.player.getOffhandItem();
+      int slot = this.findBestForMode(first, -1);
+      int slot1 = this.findBestForMode(second, slot);
+      if (holyMatches(offhand, first)) {
+         return slot1 != -1 && slot1 != OFFHAND_SLOT ? slot1 : -1;
+      } else if (slot != -1 && slot != OFFHAND_SLOT) {
+         return slot;
+      } else {
+         return slot1 != -1 && slot1 != OFFHAND_SLOT ? slot1 : -1;
+      }
+   }
+
+   /** Lowest {@code bestFactor} wins; the offhand gets Brokke's bonus so it sorts first. */
+   private int findBestForMode(String mode, int excludedSlot) {
+      int best = -1;
+      int bestScore = Integer.MAX_VALUE;
+
+      for (int i = 0; i <= 36; i++) {
+         boolean offhand = i == 36;
+         ItemStack stack = offhand ? f_11537.player.getOffhandItem() : f_11537.player.getInventory().getItem(i);
+         if (!holyMatches(stack, mode)) {
+            continue;
+         }
+
+         int id = offhand ? OFFHAND_SLOT : this.m_7507(i);
+         if (id == excludedSlot) {
+            continue;
+         }
+
+         int score = BrokkeItemUtility.bestFactor(stack) - (offhand ? OFFHAND_BONUS : 0);
+         if (best == -1 || score < bestScore) {
+            best = id;
+            bestScore = score;
+         }
+      }
+
+      return best;
+   }
+
+   /** Brokke's sphere rotation: swap between the fastest speed sphere and the best combat sphere. */
+   private int findHolySphere() {
+      ItemStack offhand = f_11537.player.getOffhandItem();
+      int speedSlot = -1;
+      int speedScore = Integer.MAX_VALUE;
+      ItemStack speedStack = ItemStack.EMPTY;
+      int combatSlot = -1;
+      int combatScore = Integer.MAX_VALUE;
+      ItemStack combatStack = ItemStack.EMPTY;
+      int secondSlot = -1;
+      int secondScore = Integer.MAX_VALUE;
+      ItemStack secondStack = ItemStack.EMPTY;
+
+      for (int i = 0; i <= 36; i++) {
+         boolean isOffhand = i == 36;
+         ItemStack stack = isOffhand ? offhand : f_11537.player.getInventory().getItem(i);
+         if (!BrokkeItemUtility.isRegularSphere(stack)) {
+            continue;
+         }
+
+         int id = isOffhand ? OFFHAND_SLOT : this.m_7507(i);
+         if (BrokkeItemUtility.getSphereSpeed(stack) >= 3) {
+            int score = 10 - BrokkeItemUtility.getSphereSpeed(stack);
+            if (speedSlot == -1 || score < speedScore) {
+               speedSlot = id;
+               speedScore = score;
+               speedStack = stack;
+            }
+         } else {
+            int score = BrokkeItemUtility.getSphereScore(stack);
+            if (combatSlot == -1 || score < combatScore) {
+               secondSlot = combatSlot;
+               secondScore = combatScore;
+               secondStack = combatStack;
+               combatSlot = id;
+               combatScore = score;
+               combatStack = stack;
+            } else if (secondSlot == -1 || score < secondScore) {
+               secondSlot = id;
+               secondScore = score;
+               secondStack = stack;
+            }
+         }
+      }
+
+      int target;
+      ItemStack targetStack;
+      if (speedSlot != -1 && combatSlot != -1) {
+         boolean holdingSpeed = ItemStack.matches(offhand, speedStack);
+         target = holdingSpeed ? combatSlot : speedSlot;
+         targetStack = holdingSpeed ? combatStack : speedStack;
+      } else if (combatSlot == -1 || secondSlot == -1) {
+         // A single sphere: take it unless it is already in the offhand.
+         target = speedSlot != -1 ? speedSlot : combatSlot;
+         targetStack = speedSlot != -1 ? speedStack : combatStack;
+         if (target == -1) {
+            return -1;
+         }
+      } else {
+         boolean holdingBest = ItemStack.matches(offhand, combatStack);
+         target = holdingBest ? secondSlot : combatSlot;
+         targetStack = holdingBest ? secondStack : combatStack;
+      }
+
+      return target != -1 && target != OFFHAND_SLOT && !ItemStack.matches(offhand, targetStack) ? target : -1;
    }
 
    private boolean holyMatches(ItemStack stack, String mode) {
-      if (stack == null || stack.isEmpty()) return false;
+      if (stack == null || stack.isEmpty()) {
+         return false;
+      }
+
       return switch (mode) {
          case "Талисман" -> stack.is(Items.TOTEM_OF_UNDYING);
-         case "Сфера, Шар" -> {
-            String name = stack.getHoverName().getString().toLowerCase(Locale.ROOT);
-            yield isSphere(stack) && !name.contains("цербер") && !name.contains("cerber") && !name.contains("имморталити") && !name.contains("immortality");
-         }
+         case "Сфера, Шар" -> BrokkeItemUtility.isRegularSphere(stack);
          case "Щит" -> stack.is(Items.SHIELD);
          case "Золотое яблоко" -> stack.is(Items.GOLDEN_APPLE);
          case "Фейерверк" -> stack.is(Items.FIREWORK_ROCKET);
@@ -589,6 +649,8 @@ public static boolean isSphere(ItemStack stack) {
       this.f_25204 = null;
       this.f_25203 = false;
       this.f_25207 = -1;
+      this.pendingTripleSwap = -1;
+      this.f_25205.m_914().clear();
    }
 
    private int m_7518(Item var1) {
@@ -665,7 +727,8 @@ public static boolean isSphere(ItemStack stack) {
       this.f_25199 = new CheckboxSetting(f_25236, true)
          .m_822(() -> !implementation.m_7568("HolyWorld") && (this.f_25194.m_7568(f_25265) || this.f_25195.m_7568(f_25266) || this.f_25193.m_7568(f_25267) && this.f_25196.m_7568(f_25268)));
       this.f_25200 = new IntegerSetting(f_25237, -1);
-      this.f_25201 = new IntegerSetting(f_25238, 71);
+      this.f_25201 = new IntegerSetting(f_25238, 71)
+         .m_822(() -> !implementation.m_7568("HolyWorld") || this.separateSwaps.m_8768());
       this.f_25202 = AutoSwap.Class_3zMOriHcgr2XRdXk.FIRST;
       this.f_25203 = false;
       this.f_25205 = new AntiServerSwapComponent();
@@ -676,8 +739,20 @@ public static boolean isSphere(ItemStack stack) {
       this.f_25210 = this::m_7506;
       this.f_25211 = this::m_7505;
       this.f_25212 = this::m_7513;
-      this.m_795(this.implementation, this.immortalityKey);
-      this.m_795(this.f_25193, this.f_25194, this.f_25195, this.f_25196, this.f_25199, this.f_25200, this.f_25201, this.f_25197, this.f_25198);
+      this.m_795(this.implementation);
+      this.m_795(
+         this.f_25193,
+         this.f_25194,
+         this.f_25195,
+         this.f_25196,
+         this.f_25199,
+         this.f_25200,
+         this.separateSwaps,
+         this.f_25201,
+         this.immortalityKey,
+         this.f_25197,
+         this.f_25198
+      );
    }
 
    public void m_7526(Screen_5 var1) {
@@ -686,24 +761,29 @@ public static boolean isSphere(ItemStack stack) {
 
    private void m_7527() {
       if (this.f_25203) {
-         if (this.f_25202 == AutoSwap.Class_3zMOriHcgr2XRdXk.FIRST) {
-            int var1 = this.m_7518(this.m_7493());
-            if (var1 != -1) {
-               this.f_25207 = var1;
-            }
-
-            this.f_25202 = AutoSwap.Class_3zMOriHcgr2XRdXk.SECOND;
-         } else if (this.f_25202 == AutoSwap.Class_3zMOriHcgr2XRdXk.SECOND) {
-            int var2 = this.m_7518(this.m_7502());
-            if (var2 != -1) {
-               this.f_25207 = var2;
-            }
-
-            this.f_25202 = AutoSwap.Class_3zMOriHcgr2XRdXk.FIRST;
+         Item first = this.m_7493();
+         Item second = this.m_7502();
+         ItemStack offhand = f_11537.player.getOffhandItem();
+         boolean chooseFirst = this.f_25202 == AutoSwap.Class_3zMOriHcgr2XRdXk.FIRST;
+         if (first != second) {
+            if (matchesSwapItem(offhand, first)) chooseFirst = false;
+            else if (matchesSwapItem(offhand, second)) chooseFirst = true;
+         }
+         int slot = this.m_7518(chooseFirst ? first : second);
+         if (slot != -1) {
+            this.f_25207 = slot;
+            this.f_25202 = chooseFirst ? AutoSwap.Class_3zMOriHcgr2XRdXk.SECOND : AutoSwap.Class_3zMOriHcgr2XRdXk.FIRST;
          }
 
          this.f_25203 = false;
       }
+   }
+
+   private boolean matchesSwapItem(ItemStack stack, Item item) {
+      if (stack == null || stack.isEmpty() || this.m_7529(stack)) return false;
+      if (item == null) return stack.has(DataComponents.FOOD);
+      if (item == Items.TOTEM_OF_UNDYING && this.f_25199.m_8768()) return this.m_7489(stack);
+      return stack.is(item);
    }
 
    private boolean m_7528(ItemStack var1) {

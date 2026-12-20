@@ -22,6 +22,7 @@ import dev.dimasik.client.setting.impl.ItemListSetting;
 import dev.dimasik.client.setting.impl.ModeSetting;
 import dev.dimasik.client.setting.impl.MultiChoiceSetting;
 import dev.dimasik.client.setting.impl.PositionSetting;
+import dev.dimasik.client.setting.impl.PreviewSetting;
 import dev.dimasik.client.setting.impl.SliderSetting;
 import dev.dimasik.client.setting.impl.StringSetting;
 import dev.dimasik.client.ui.screen.Screen_8;
@@ -187,6 +188,8 @@ public class ScreenComponent10 extends SettingGroupControl {
                this.f_31932.add(new PositionSettingControl(var13));
             } else if (var3 instanceof StringSetting var14) {
                this.f_31932.add(new StringSettingControl(var14));
+            } else if (var3 instanceof PreviewSetting var20) {
+               this.f_31932.add(new TargetPreviewControl(var20));
             }
          }
       }

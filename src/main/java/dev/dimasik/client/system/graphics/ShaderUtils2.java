@@ -1,5 +1,6 @@
 package dev.dimasik.client.system.graphics;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import dev.dimasik.client.system.core.MinecraftContext;
 import dev.dimasik.client.system.visual.AmbienceComponent;
 import dev.dimasik.client.system.visual.AmbienceSession3;
@@ -137,7 +138,7 @@ public final class ShaderUtils2 implements MinecraftContext {
          MeshData var5 = var4;
 
          try {
-            GpuBuffer var6 = RenderSystem.getDevice().createBuffer(() -> f_33150, 32, var4.vertexBuffer());
+            VisualUpload var6 = VisualUpload.upload(() -> f_33150, 32, var4.vertexBuffer());
 
             try {
                DrawState var7 = var4.drawState();

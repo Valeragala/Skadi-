@@ -24,3 +24,11 @@ accessible method net/minecraft/client/multiplayer/MultiPlayerGameMode startPred
 accessible field net/minecraft/client/renderer/GameRenderer guiRenderer Lnet/minecraft/client/gui/render/GuiRenderer;
 
 accessible method net/minecraft/world/item/BlockItem getPlacementState (Lnet/minecraft/world/item/context/BlockPlaceContext;)Lnet/minecraft/world/level/block/state/BlockState;
+# bot system: the bot world view drives its own camera and reuses the player renderers
+accessible	method	net/minecraft/client/Camera	move	(FFF)V
+accessible	method	net/minecraft/client/Camera	getMaxZoom	(F)F
+accessible	field	net/minecraft/client/Camera	level	Lnet/minecraft/world/level/Level;
+mutable	field	net/minecraft/client/Camera	level	Lnet/minecraft/world/level/Level;
+accessible	field	net/minecraft/client/renderer/entity/EntityRenderDispatcher	playerRenderers	Ljava/util/Map;
+accessible	field	net/minecraft/client/gui/Gui	screen	Lnet/minecraft/client/gui/screens/Screen;
+mutable	field	net/minecraft/client/gui/Gui	screen	Lnet/minecraft/client/gui/screens/Screen;

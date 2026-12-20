@@ -37,6 +37,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
+import java.util.UUID;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -66,6 +67,43 @@ public final class FriendComponent3 implements MinecraftContext {
    private static final float f_12014 = 28.0F;
    private static final int f_12015 = AmbienceUtils.m_2303(64, 255, 64, FriendComponent3.f_12105);
    private final Function<Entity, EntityComponent16> f_12016;
+   private final Map<UUID, EquipmentMemory> equipment = new HashMap<>();
+
+   private static final class EquipmentMemory {
+      private static final long TTL = 300_000L;
+      private final ItemStack[] items = new ItemStack[f_12009.length];
+      private final long[] seen = new long[f_12009.length];
+      private long lastUpdate;
+      private long visibleSince;
+
+      EquipmentMemory(long now) {
+         this.lastUpdate = now;
+      }
+
+      void observe(Player player, long now) {
+         Boolean visible = null;
+         for (int i = 0; i < items.length; i++) {
+            ItemStack live = player.getItemBySlot(f_12009[i]);
+            if (!live.isEmpty()) {
+               if (items[i] == null || !ItemStack.matches(live, items[i])) {
+                  items[i] = live.copy();
+               }
+               seen[i] = lastUpdate = now;
+            } else if (items[i] != null) {
+               // Allow equipment packets to catch up when a player reappears.
+               if (visible == null) {
+                  visible = f_11537.player.hasLineOfSight(player);
+                  if (!visible) visibleSince = 0;
+                  else if (visibleSince == 0) visibleSince = now;
+               }
+               if (now - seen[i] >= TTL || (visible && now - Math.max(visibleSince, seen[i]) >= 750L)) {
+                  items[i] = null;
+               }
+            }
+         }
+      }
+   }
+
    private final Map<Integer, FriendComponent3.icKfTjIMpkCANDhB> f_12017 = new HashMap<>();
    private final List<FriendComponent3.icKfTjIMpkCANDhB> f_12018 = new ArrayList<>();
    private long f_12019;
@@ -147,6 +185,81 @@ public final class FriendComponent3 implements MinecraftContext {
    private static final float f_12103 = 5.0F;
    private static final float f_12104 = 0.125F;
    private static final double f_12105 = 255.0;
+   private static final float ITEM_ICON_SIZE = 16.0F;
+   private static final float ITEM_ICON_GAP = 4.0F;
+
+   private long stackLastNanos;
+   private static final int STACK_MAX_ITEMS = 48;
+   private static final float STACK_STEP = 24.0F;
+   private static final float STACK_BASE_OFFSET = 11.0F;
+
+   /**
+    * Теги предметов в одной куче накладывались друг на друга. Раскладываем их столбиком:
+    * первый (по id, чтобы порядок не прыгал) остаётся на месте, остальные поднимаются вверх,
+    * пока не перестанут пересекаться с уже расставленными. Смещение плавно доезжает до цели.
+    */
+   private void stackItemTags() {
+      long now = System.nanoTime();
+      float dt = this.stackLastNanos == 0L ? 0.0F : Math.min((float)(now - this.stackLastNanos) / 1.0E9F, 0.1F);
+      this.stackLastNanos = now;
+      float ease = 1.0F - (float)Math.exp(-dt * 18.0F);
+
+      // f_12018 отсортирован от дальних к ближним: берём ближайшие STACK_MAX_ITEMS предметов
+      List<FriendComponent3.RX6hlk9wrwH9Qtlb> items = new ArrayList<>();
+      for (FriendComponent3.icKfTjIMpkCANDhB entry : this.f_12018) {
+         FriendComponent3.RX6hlk9wrwH9Qtlb state = entry.f_11997;
+         if (state.f_11973 && state.f_11972.m_9601().m_8768()) {
+            items.add(state);
+         }
+      }
+
+      int skip = Math.max(0, items.size() - STACK_MAX_ITEMS);
+      for (int i = 0; i < skip; i++) {
+         items.get(i).stackShift = 0.0F;
+      }
+
+      List<FriendComponent3.RX6hlk9wrwH9Qtlb> considered = new ArrayList<>(items.subList(skip, items.size()));
+      considered.sort(Comparator.comparingInt(state -> state.f_11957));
+
+      int n = considered.size();
+      float[] placedX0 = new float[n];
+      float[] placedX1 = new float[n];
+      float[] placedY = new float[n];
+
+      for (int i = 0; i < n; i++) {
+         FriendComponent3.RX6hlk9wrwH9Qtlb state = considered.get(i);
+         float x0 = state.f_11980 - state.f_11966 * 0.5F;
+         float x1 = x0 + state.f_11966;
+         float baseY = state.f_11981 - STACK_BASE_OFFSET;
+         float y = baseY;
+
+         for (int pass = 0; pass <= i; pass++) {
+            boolean moved = false;
+            for (int j = 0; j < i; j++) {
+               if (x0 < placedX1[j] && x1 > placedX0[j] && Math.abs(y - placedY[j]) < STACK_STEP) {
+                  y = placedY[j] - STACK_STEP;
+                  moved = true;
+               }
+            }
+
+            if (!moved) {
+               break;
+            }
+         }
+
+         placedX0[i] = x0;
+         placedX1[i] = x1;
+         placedY[i] = y;
+
+         float target = baseY - y;
+         if (!state.stackReady) {
+            state.stackReady = true;
+            state.stackShift = target;
+         } else {
+            state.stackShift += (target - state.stackShift) * ease;
+         }
+      }
+   }
 
    private void m_4309(FriendComponent3.RX6hlk9wrwH9Qtlb var1, LivingEntity var2) {
       EntityComponent16 var3 = var1.f_11972;
@@ -183,9 +296,19 @@ public final class FriendComponent3 implements MinecraftContext {
       int var6 = ThemeEditor.m_3820(ThemeColorRole.MAIN);
       int var7 = ThemeEditor.m_3820(ThemeColorRole.WINDOW_TEXT);
       int var8 = var1.m_4295() ? f_12015 : var6;
-      ArrowsUtils2.m_5215(var4, var5, var3.width, var3.height, f_12037);
+      boolean simple = var1.f_11972.simpleTag();
+      float inset = simple ? 2.0F : 0.0F;
+      float top = var5 + inset;
+      float height = var3.height - 2 * inset;
+      if (simple) {
+         ArrowsUtils2.m_5199(var4, top, var3.width, height, 4, 0xDA10141C);
+         var7 = var1.f_11989 <= 6 ? 0xFFFF737D : var1.f_11989 <= 12 ? 0xFFFFCB70 : 0xFF79E9AD;
+         var8 = var7;
+      } else {
+         ArrowsUtils2.m_5215(var4, var5, var3.width, var3.height, f_12037);
+      }
       if (var1.m_4295()) {
-         ArrowsUtils2.m_5199(var4, var5, var3.width, var3.height, f_12038, AmbienceUtils.m_2306(f_12015, f_12039));
+         ArrowsUtils2.m_5199(var4, top, var3.width, height, simple ? 4 : f_12038, AmbienceUtils.m_2306(f_12015, f_12039));
       }
 
       float var9 = var4 + f_12040;
@@ -204,7 +327,7 @@ public final class FriendComponent3 implements MinecraftContext {
       this.m_4331(var1.f_11977, var9, var5 + f_12051, var3.fontSize, var7);
       var9 += var3.healthWidth;
 
-      return new FriendComponent3.fYnboxEZOKR955Tf(var4, var5, var3.width, var3.height);
+      return new FriendComponent3.fYnboxEZOKR955Tf(var4, top, var3.width, height);
    }
 
    private boolean m_4313(FriendComponent3.RX6hlk9wrwH9Qtlb var1, float var2) {
@@ -283,8 +406,13 @@ public final class FriendComponent3 implements MinecraftContext {
          var1.f_11958.clear();
          var1.f_11967 = 0.0F;
 
+         EquipmentMemory memory = var2 instanceof Player && var1 != this.f_12020 && var2 != f_11537.player && var2.isAlive()
+            ? this.equipment.get(var2.getUUID()) : null;
          for (int var5 = 0; var5 < f_12009.length; var5++) {
             ItemStack var6 = var2.getItemBySlot(f_12009[var5]);
+            if (var6.isEmpty() && memory != null && memory.items[var5] != null) {
+               var6 = memory.items[var5];
+            }
             FriendComponent3.ntP9l68AsaBJT5VY var7 = var1.f_11959[var5];
             if (var7 == null) {
                var1.f_11959[var5] = var7 = new FriendComponent3.ntP9l68AsaBJT5VY();
@@ -356,7 +484,15 @@ public final class FriendComponent3 implements MinecraftContext {
             var4.f_11998 = false;
          }
 
+         this.equipment.values().removeIf(memory -> var1 - memory.lastUpdate >= EquipmentMemory.TTL);
          for (Entity var8 : f_11537.level.entitiesForRendering()) {
+            if (var8 instanceof Player player && player != f_11537.player && !player.isRemoved()) {
+               if (player.isAlive()) {
+                  this.equipment.computeIfAbsent(player.getUUID(), id -> new EquipmentMemory(var1)).observe(player, var1);
+               } else {
+                  this.equipment.remove(player.getUUID());
+               }
+            }
             EntityComponent16 var5 = this.f_12016.apply(var8);
             if (var5 != null && var5.m_9635().m_8768() && this.m_4314(var5) && !var8.isRemoved() && !this.m_4311(var8)) {
                FriendComponent3.icKfTjIMpkCANDhB var6 = this.f_12017.get(var8.getId());
@@ -376,12 +512,18 @@ public final class FriendComponent3 implements MinecraftContext {
       if (var1.f_11972.m_9601().m_8768()) {
          float var2 = var1.f_11966;
          float var3 = var1.f_11980 - var2 * f_12057;
-         float var4 = var1.f_11981 - f_12058;
+         float var4 = var1.f_11981 - f_12058 - var1.stackShift;
          ArrowsUtils2.m_5215(var3, var4, var2, f_12059, f_12060);
+         float var5 = var3 + f_12061;
+         if (!var1.f_11964.isEmpty()) {
+            ArrowsUtils2.m_5206(var5 - 1.0F, var4 + (f_12059 - ITEM_ICON_SIZE) * 0.5F, ITEM_ICON_SIZE, ITEM_ICON_SIZE, var1.f_11964, false, var1.f_11978);
+            var5 += ITEM_ICON_SIZE + ITEM_ICON_GAP - 1.0F;
+         }
+
          ArrowsUtils2.m_5192(
             ArmorDurabilityUtils.m_9588(),
             var1.f_11965,
-            var3 + f_12061,
+            var5,
             var4 + f_12062,
             12,
             ThemeEditor.m_3820(ThemeColorRole.WINDOW_TEXT)
@@ -456,7 +598,8 @@ public final class FriendComponent3 implements MinecraftContext {
                   }
 
                   var1.f_11965 = var19;
-                  var1.f_11966 = AimbotComponent5.m_4847(ArmorDurabilityUtils.m_9588(), var19.getString(), 12) + f_12092;
+                  var1.f_11966 = AimbotComponent5.m_4847(ArmorDurabilityUtils.m_9588(), var19.getString(), 12) + f_12092
+                     + (var17.isEmpty() ? 0.0F : ITEM_ICON_SIZE + ITEM_ICON_GAP - 1.0F);
                }
             }
          }
@@ -511,6 +654,7 @@ public final class FriendComponent3 implements MinecraftContext {
 
          if (!this.f_12018.isEmpty()) {
             this.f_12018.sort(f_12010);
+            this.stackItemTags();
             AimbotComponent5.m_4871();
             float var25 = AimbotComponent5.m_4821();
             ArrowsUtils2.m_5207();
@@ -598,6 +742,7 @@ public final class FriendComponent3 implements MinecraftContext {
    }
 
    public void m_4335() {
+      this.equipment.clear();
       this.f_12017.clear();
       this.f_12018.clear();
       this.f_12019 = 0L;
@@ -663,6 +808,7 @@ public final class FriendComponent3 implements MinecraftContext {
       public boolean f_11975;
       public Component f_11976 = Component.empty();
       public String f_11977 = "";
+      public final TextureSession.Class_6SoEwLZCu5bs5f6U f_11978 = new TextureSession.Class_6SoEwLZCu5bs5f6U();
       public float f_11979;
       public float f_11980;
       public float f_11981;
@@ -675,6 +821,8 @@ public final class FriendComponent3 implements MinecraftContext {
       public double f_11988;
       public int f_11989;
       public int f_11990;
+      public float stackShift;
+      public boolean stackReady;
       public long f_11991;
       public static final float f_11992 = 1000.0F;
       public static final float f_11993 = 6.0F;

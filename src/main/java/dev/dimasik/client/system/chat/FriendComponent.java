@@ -291,7 +291,7 @@ public class FriendComponent extends ConfigStorage {
          var1.add(var3.m_793(), var3.m_782());
       }
 
-      JsonObject var11 = DimasikClient.m_9057().m_9049().m_2801().m_3503().m_782();
+      JsonObject var11 = DimasikClient.m_9057().m_9049().m_2801().mainAutoBuy().m_782();
       var11.addProperty(f_1576, false);
       var1.add(f_1577, var11);
       JsonObject var12 = new JsonObject();

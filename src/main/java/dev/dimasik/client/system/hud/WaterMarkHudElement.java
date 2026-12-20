@@ -7,7 +7,6 @@ import dev.dimasik.client.system.combat.AimAssistUtils2;
 import dev.dimasik.client.system.combat.AimbotComponent5;
 import dev.dimasik.client.system.event.AhEvent2;
 import dev.dimasik.client.system.graphics.TextureComponent;
-import dev.dimasik.client.system.graphics.TextureUtils;
 import dev.dimasik.client.system.inventory.ArmorDurabilityUtils;
 import dev.dimasik.client.system.inventory.ArrowsUtils;
 import dev.dimasik.client.system.inventory.ArrowsUtils2;
@@ -16,7 +15,6 @@ import dev.dimasik.client.system.ui.ThemeColorRole;
 import dev.dimasik.client.system.ui.ThemeEditor;
 import dev.dimasik.client.system.visual.AmbienceUtils;
 import dev.dimasik.client.system.visual.AmbienceUtils2;
-import dev.dimasik.client.system.world.EntityUtils2;
 import dev.dimasik.client.system.world.EntityComponent14;
 
 import com.mojang.blaze3d.textures.GpuTextureView;
@@ -34,6 +32,10 @@ import org.joml.Vector4i;
 public class WaterMarkHudElement extends HudElement implements HudRenderOption {
    private static final Identifier ANIMATED_S = AmbienceUtils2.m_9311("hud/watermark/skadi_spin.png");
    private static final Identifier PRISM_ICONS = AmbienceUtils2.m_9311("hud/watermark/prism_icons.png");
+   private static final int VOLT_VALUE = 13;
+   private static final int VOLT_UNIT = 11;
+   private static final int NEBULA_VALUE = 13;
+   private static final int NEBULA_UNIT = 10;
    private static final int PRISM_TITLE_SIZE = 16;
    private static final int PRISM_NAME_SIZE = 12;
    private static final int PRISM_VALUE_SIZE = 15;
@@ -238,6 +240,14 @@ public class WaterMarkHudElement extends HudElement implements HudRenderOption {
             this.renderAmberWatermark();
             return;
          }
+         if (appearance == HudAppearance.Style.VOLT) {
+            this.renderVoltWatermark();
+            return;
+         }
+         if (appearance == HudAppearance.Style.NEBULA) {
+            this.renderNebulaWatermark();
+            return;
+         }
          if (appearance == HudAppearance.Style.PRISM) {
             this.renderPrismWatermark(hud);
             return;
@@ -257,7 +267,7 @@ public class WaterMarkHudElement extends HudElement implements HudRenderOption {
             + ArmorDurabilityUtils.m_9591().m_7383().m_2157(f_1499, f_1500, 0.0F)
             + ArmorDurabilityUtils.m_9591().m_7383().m_2157(f_1501, f_1502, 0.0F)
             + this.f_1484.m_9288()
-            + ArmorDurabilityUtils.m_9588().m_7383().m_2157(EntityUtils2.m_7352(f_11537.player) + "", f_1503, 0.0F);
+            + ArmorDurabilityUtils.m_9588().m_7383().m_2157(BotHud.latency() + "", f_1503, 0.0F);
          TextureComponent var10002 = ArmorDurabilityUtils.m_9588().m_7383();
          Object var10003 = null;
          var10003 = null;
@@ -269,14 +279,14 @@ public class WaterMarkHudElement extends HudElement implements HudRenderOption {
          ArrowsUtils2.m_5201(ArmorDurabilityUtils.m_9588(), ArmorDurabilityUtils.m_9591(), ArmorDurabilityUtils.logoFont());
 
          try {
-            ArrowsUtils2.m_5188(var2, var3 - 1.0F, this.f_11520, f_1506, f_1507);
+            HudAppearance.drawClassic(var2, var3 - 1.0F, this.f_11520, f_1506, f_1507);
             ArrowsUtils2.m_5186(
                ArmorDurabilityUtils.logoFont(), f_1508, var2 + f_1509, var3 + f_1510, 17, ThemeEditor.m_3820(ThemeColorRole.MAIN)
             );
             var2 += f_1511 + ArmorDurabilityUtils.logoFont().m_7383().m_2157(f_1512, f_1513, 0.0F);
             ArrowsUtils2.m_5199(var2, var3 + f_1514 - f_1515, f_1516, f_1517, f_1518, AmbienceUtils.m_2310(108, 108, 108));
             var2 += f_1519;
-            GpuTextureView var4 = TextureUtils.m_1608(f_11537.player);
+            GpuTextureView var4 = BotHud.playerSkin();
             ArrowsUtils2.m_5209(var2, var3 + f_1520 - f_1521, f_1522, f_1523, new Vector4f(f_1524), new Vector4f(f_1525), new Vector4i(-1), var4);
             ScreenComponent5 var10000 = ArmorDurabilityUtils.m_9588();
             // nulls removed
@@ -306,7 +316,7 @@ public class WaterMarkHudElement extends HudElement implements HudRenderOption {
             );
             ArrowsUtils2.m_5186(
                ArmorDurabilityUtils.m_9588(),
-               EntityUtils2.m_7352(f_11537.player) + "",
+               BotHud.latency() + "",
                var2 + ArmorDurabilityUtils.m_9591().m_7383().m_2157(f_1552, f_1553, 0.0F) + f_1554,
                var3 + f_1555,
                13,
@@ -316,7 +326,7 @@ public class WaterMarkHudElement extends HudElement implements HudRenderOption {
                ArmorDurabilityUtils.m_9588(),
                f_1556,
                var2
-                  + ArmorDurabilityUtils.m_9588().m_7383().m_2157(EntityUtils2.m_7352(f_11537.player) + "", f_1557, 0.0F)
+                  + ArmorDurabilityUtils.m_9588().m_7383().m_2157(BotHud.latency() + "", f_1557, 0.0F)
                   + ArmorDurabilityUtils.m_9591().m_7383().m_2157(f_1558, f_1559, 0.0F)
                   + f_1560,
                var3 + f_1561,
@@ -334,8 +344,8 @@ public class WaterMarkHudElement extends HudElement implements HudRenderOption {
       ScreenComponent5 font = ArmorDurabilityUtils.m_9588();
       TextureComponent metrics = font.m_7383();
       String fps = Integer.toString(f_11537.getFps());
-      String ping = f_11537.player != null && f_11537.getConnection() != null
-         ? Integer.toString(EntityUtils2.m_7352(f_11537.player)) : "0";
+      String ping = BotHud.player() != null && BotHud.hasConnection()
+         ? Integer.toString(BotHud.latency()) : "0";
       float brandWidth = Math.max(135.0F, 56.0F + metrics.m_2157("RECODE", 10.0F, 0.0F));
       float fpsWidth = Math.max(68.0F, 28.0F + metrics.m_2157(fps, 13.0F, 0.0F) + metrics.m_2157("FPS", 10.0F, 0.0F));
       float pingWidth = Math.max(62.0F, 28.0F + metrics.m_2157(ping, 13.0F, 0.0F) + metrics.m_2157("MS", 10.0F, 0.0F));
@@ -355,9 +365,9 @@ public class WaterMarkHudElement extends HudElement implements HudRenderOption {
       this.m_4013();
       ArrowsUtils2.m_5201(font);
       try {
-         ArrowsUtils2.m_5188(x, y, brandWidth, 38.0F, 8.0F);
-         ArrowsUtils2.m_5188(fpsX, y, fpsWidth, 38.0F, 8.0F);
-         ArrowsUtils2.m_5188(pingX, y, pingWidth, 38.0F, 8.0F);
+         HudAppearance.drawClassic(x, y, brandWidth, 38.0F, 8.0F);
+         HudAppearance.drawClassic(fpsX, y, fpsWidth, 38.0F, 8.0F);
+         HudAppearance.drawClassic(pingX, y, pingWidth, 38.0F, 8.0F);
          ArrowsUtils2.m_5184(x + 4.0F, y + 4.0F, 30.0F, 30.0F, new Vector4f(6.0F),
             new Vector4f(u, v, 63.0F / 640.0F, 63.0F / 512.0F), new Vector4i(-1), ANIMATED_S);
          ArrowsUtils2.m_5186(font, "SKADI", x + 42.0F, y + 5.0F, 14, text);
@@ -379,10 +389,10 @@ public class WaterMarkHudElement extends HudElement implements HudRenderOption {
 
       // ── ДАНІ ──
       String brand = "SKADI RECODE";
-      String nick = f_11537.player != null ? f_11537.player.getGameProfile().name() : "RECODE";
+      String nick = BotHud.player() != null ? BotHud.player().getGameProfile().name() : "RECODE";
       String fps = f_11537.getFps() + " fps";
-      String ping = (f_11537.player != null && f_11537.getConnection() != null
-              ? EntityUtils2.m_7352(f_11537.player) : 0) + " ms";
+      String ping = (BotHud.player() != null && BotHud.hasConnection()
+              ? BotHud.latency() : 0) + " ms";
 
       // ── РОЗМІРИ ──
       float textSize = 13.0F * scale;
@@ -431,11 +441,11 @@ public class WaterMarkHudElement extends HudElement implements HudRenderOption {
       ArrowsUtils2.m_5201(font);
       try {
          // ── 1. Іконка (ЗБІЛЬШЕНИЙ КВАДРАТ) ──
-         ArrowsUtils2.m_5188(x, y, logoSize, logoSize, radius);
+         HudAppearance.drawClassic(x, y, logoSize, logoSize, radius);
          drawAnimatedLogo(x + iconInset, y + iconInset, iconSize, iconInset);
 
          // ── 2. Фон тексту (менший за лого, відцентрований) ──
-         ArrowsUtils2.m_5188(barX, barY, barWidth, height, radius);
+         HudAppearance.drawClassic(barX, barY, barWidth, height, radius);
 
          // ── 3. Текст ──
          float cursor = barX + padOuter;
@@ -475,10 +485,10 @@ public class WaterMarkHudElement extends HudElement implements HudRenderOption {
 
    private void renderAmberWatermark() {
       ScreenComponent5 font = ArmorDurabilityUtils.m_9588();
-      String player = f_11537.player == null ? "—" : NameProtectComponent.m_997(f_11537.player);
+      String player = BotHud.player() == null ? "—" : NameProtectComponent.m_997(BotHud.player());
       String fps = Integer.toString(f_11537.getFps());
-      String ping = f_11537.player == null || f_11537.getConnection() == null
-         ? "—" : Integer.toString(EntityUtils2.m_7352(f_11537.player));
+      String ping = BotHud.player() == null || !BotHud.hasConnection()
+         ? "—" : Integer.toString(BotHud.latency());
       float brandEnd = 53.0F + Math.max(54.0F, AimbotComponent5.m_4847(font, "SKADI", 18));
       float fpsEnd = brandEnd + Math.max(47.0F, AimbotComponent5.m_4847(font, fps, 15) + 20.0F);
       float pingEnd = fpsEnd + Math.max(43.0F, AimbotComponent5.m_4847(font, ping, 15) + 20.0F);
@@ -510,14 +520,132 @@ public class WaterMarkHudElement extends HudElement implements HudRenderOption {
       ArrowsUtils2.m_5186(font, value, x + 9.0F, y + 24.0F, size, HudAppearance.AMBER_TEXT);
    }
 
+   private void renderVoltWatermark() {
+      ScreenComponent5 font = ArmorDurabilityUtils.m_9588();
+      String brand = "skadi";
+      String fps = Integer.toString(f_11537.getFps());
+      String ping = BotHud.player() == null || !BotHud.hasConnection()
+         ? "—" : Integer.toString(BotHud.latency());
+      String player = BotHud.player() == null ? "—" : NameProtectComponent.m_997(BotHud.player());
+      float height = HudAppearance.VOLT_CHIP;
+      float gap = 3.0F;
+      float brandWidth = 20.0F + AimbotComponent5.m_4847(font, brand, VOLT_VALUE);
+      // Reserve three digits so the strip does not twitch while FPS changes.
+      float fpsValue = Math.max(AimbotComponent5.m_4847(font, "000", VOLT_VALUE), AimbotComponent5.m_4847(font, fps, VOLT_VALUE));
+      float fpsWidth = 22.0F + fpsValue + AimbotComponent5.m_4847(font, "fps", VOLT_UNIT);
+      float pingValue = Math.max(AimbotComponent5.m_4847(font, "00", VOLT_VALUE), AimbotComponent5.m_4847(font, ping, VOLT_VALUE));
+      float pingWidth = 22.0F + pingValue + AimbotComponent5.m_4847(font, "ms", VOLT_UNIT);
+      float playerWidth = 29.0F + AimbotComponent5.m_4847(font, player, VOLT_VALUE);
+      float width = brandWidth + fpsWidth + pingWidth + playerWidth + gap * 3.0F;
+      float x = this.m_3998();
+      float y = this.m_3993();
+      float center = y + height * 0.5F;
+      this.m_4012(width);
+      this.m_4007(height);
+      this.m_4013();
+      ArrowsUtils2.m_5201(font);
+      try {
+         float left = x;
+         ArrowsUtils2.m_5199(left, y, brandWidth, height, HudAppearance.VOLT_RADIUS + 2.0F, HudAppearance.VOLT_ACCENT);
+         ArrowsUtils2.m_5186(font, brand, left + 10.0F, HudAppearance.voltTextY(center, VOLT_VALUE), VOLT_VALUE, HudAppearance.VOLT_INK);
+         left += brandWidth + gap;
+         drawVoltMetric(font, left, y, fpsWidth, fps, fpsValue, "fps");
+         left += fpsWidth + gap;
+         drawVoltMetric(font, left, y, pingWidth, ping, pingValue, "ms");
+         left += pingWidth + gap;
+         HudAppearance.drawVoltChip(left, y, playerWidth, height, 1.0F);
+         ArrowsUtils2.m_5199(left + 10.0F, center - 2.5F, 5.0F, 5.0F, 2.5F, HudAppearance.VOLT_ACCENT);
+         ArrowsUtils2.m_5186(font, player, left + 19.0F, HudAppearance.voltTextY(center, VOLT_VALUE), VOLT_VALUE, HudAppearance.VOLT_TEXT);
+      } finally {
+         ArrowsUtils2.m_5193(font);
+         this.m_4005();
+      }
+   }
+
+   private static void drawVoltMetric(ScreenComponent5 font, float x, float y, float width, String value, float valueSlot, String unit) {
+      float height = HudAppearance.VOLT_CHIP;
+      float center = y + height * 0.5F;
+      HudAppearance.drawVoltChip(x, y, width, height, 1.0F);
+      float valueWidth = AimbotComponent5.m_4847(font, value, VOLT_VALUE);
+      // Right-align digits inside their slot so the unit stays put.
+      ArrowsUtils2.m_5186(font, value, x + 10.0F + valueSlot - valueWidth, HudAppearance.voltTextY(center, VOLT_VALUE), VOLT_VALUE,
+         HudAppearance.VOLT_TEXT);
+      ArrowsUtils2.m_5186(font, unit, x + 13.0F + valueSlot, HudAppearance.voltTextY(center, VOLT_UNIT) + 0.5F, VOLT_UNIT,
+         HudAppearance.VOLT_MUTED);
+   }
+
+   private void renderNebulaWatermark() {
+      ScreenComponent5 font = ArmorDurabilityUtils.m_9588();
+      String fps = Integer.toString(f_11537.getFps());
+      String ping = BotHud.player() == null || !BotHud.hasConnection()
+         ? "—" : Integer.toString(BotHud.latency());
+      String player = BotHud.player() == null ? "—" : NameProtectComponent.m_997(BotHud.player());
+      float height = 34.0F;
+      float logo = 24.0F;
+      float separator = 17.0F;
+      float brandWidth = Math.max(AimbotComponent5.m_4847(font, "SKADI", 14), AimbotComponent5.m_4847(font, "recode", 9));
+      // Reserve digit slots so the panel does not twitch while the numbers change.
+      float fpsValue = Math.max(AimbotComponent5.m_4847(font, "000", NEBULA_VALUE), AimbotComponent5.m_4847(font, fps, NEBULA_VALUE));
+      float fpsWidth = 10.0F + fpsValue + 3.0F + AimbotComponent5.m_4847(font, "fps", NEBULA_UNIT);
+      float pingValue = Math.max(AimbotComponent5.m_4847(font, "00", NEBULA_VALUE), AimbotComponent5.m_4847(font, ping, NEBULA_VALUE));
+      float pingWidth = 10.0F + pingValue + 3.0F + AimbotComponent5.m_4847(font, "ms", NEBULA_UNIT);
+      float playerWidth = 10.0F + AimbotComponent5.m_4847(font, player, NEBULA_VALUE);
+      float width = 5.0F + logo + 8.0F + brandWidth + separator * 3.0F + fpsWidth + pingWidth + playerWidth + 11.0F;
+      float x = this.m_3998();
+      float y = this.m_3993();
+      float center = y + height * 0.5F;
+      this.m_4012(width);
+      this.m_4007(height);
+      this.m_4013();
+      ArrowsUtils2.m_5201(font);
+      try {
+         HudAppearance.drawNebula(x, y, width, height, 10.0F, 1.0F);
+         float logoX = x + 5.0F;
+         float logoY = y + (height - logo) * 0.5F;
+         ArrowsUtils2.m_5199(logoX, logoY, logo, logo, 7.0F, 0x55000000);
+         drawAnimatedLogo(logoX + 2.0F, logoY + 2.0F, logo - 4.0F, 5.0F);
+         float cursor = logoX + logo + 8.0F;
+         ArrowsUtils2.m_5186(font, "SKADI", cursor, y + 5.0F, 14, HudAppearance.nebulaPrimary());
+         ArrowsUtils2.m_5186(font, "recode", cursor, y + 20.0F, 9, HudAppearance.NEBULA_MUTED);
+         cursor += brandWidth;
+         cursor = drawNebulaSeparator(cursor, y, height, separator);
+         drawNebulaMetric(font, cursor, center, fps, fpsValue, "fps", 0.0F);
+         cursor = drawNebulaSeparator(cursor + fpsWidth, y, height, separator);
+         drawNebulaMetric(font, cursor, center, ping, pingValue, "ms", 0.5F);
+         cursor = drawNebulaSeparator(cursor + pingWidth, y, height, separator);
+         ArrowsUtils2.m_5199(cursor, center - 2.0F, 4.0F, 4.0F, 2.0F, HudAppearance.nebulaSecondary());
+         ArrowsUtils2.m_5186(font, player, cursor + 10.0F, HudAppearance.voltTextY(center, NEBULA_VALUE), NEBULA_VALUE,
+            HudAppearance.NEBULA_TEXT);
+      } finally {
+         ArrowsUtils2.m_5193(font);
+         this.m_4005();
+      }
+   }
+
+   private static float drawNebulaSeparator(float x, float y, float height, float width) {
+      ArrowsUtils2.m_5199(x + width * 0.5F - 0.5F, y + 9.0F, 1.0F, height - 18.0F, 0.0F, HudAppearance.NEBULA_TRACK);
+      return x + width;
+   }
+
+   private static void drawNebulaMetric(ScreenComponent5 font, float x, float center, String value, float valueSlot, String unit,
+                                        float tone) {
+      ArrowsUtils2.m_5199(x, center - 2.0F, 4.0F, 4.0F, 2.0F, HudAppearance.nebulaBlend(tone));
+      float valueWidth = AimbotComponent5.m_4847(font, value, NEBULA_VALUE);
+      // Right-align digits inside their slot so the unit stays put.
+      ArrowsUtils2.m_5186(font, value, x + 10.0F + valueSlot - valueWidth, HudAppearance.voltTextY(center, NEBULA_VALUE), NEBULA_VALUE,
+         HudAppearance.NEBULA_TEXT);
+      ArrowsUtils2.m_5186(font, unit, x + 13.0F + valueSlot, HudAppearance.voltTextY(center, NEBULA_UNIT) + 0.5F, NEBULA_UNIT,
+         HudAppearance.NEBULA_MUTED);
+   }
+
    private void renderPrismWatermark(Hud hud) {
       ScreenComponent5 font = ArmorDurabilityUtils.m_9588();
       TextureComponent metrics = font.m_7383();
       String title = "SKADI RECODE";
-      String name = f_11537.player == null ? "" : f_11537.player.getGameProfile().name();
+      String name = BotHud.player() == null ? "" : BotHud.player().getGameProfile().name();
       String fps = Integer.toString(f_11537.getFps());
-      String ping = f_11537.player != null && f_11537.getCurrentServer() != null && f_11537.getConnection() != null
-         ? Integer.toString(EntityUtils2.m_7352(f_11537.player)) : "—";
+      String ping = BotHud.player() != null && (BotHud.viewingBot() || f_11537.getCurrentServer() != null) && BotHud.hasConnection()
+         ? Integer.toString(BotHud.latency()) : "—";
 
       float nameWidth = metrics.m_2157(NameProtectComponent.m_988(name), PRISM_NAME_SIZE, 0.0F);
       float titleWidth = metrics.m_2157(title, PRISM_TITLE_SIZE, 0.0F);
@@ -543,11 +671,14 @@ public class WaterMarkHudElement extends HudElement implements HudRenderOption {
       this.m_4013();
       ArrowsUtils2.m_5201(font);
       try {
-         if (!glass && hud.m_6157().m_8768()) {
-            ArrowsUtils2.m_5211(x, y, width, height, 10.0F, ThemeEditor.m_3820(ThemeColorRole.WINDOW_SHADOW));
+         boolean custom = HudAppearance.drawShader(x, y, width, height, 10.0F, 1.0F);
+         if (!custom) {
+            if (!glass && hud.m_6157().m_8768()) {
+               ArrowsUtils2.m_5211(x, y, width, height, 10.0F, ThemeEditor.m_3820(ThemeColorRole.WINDOW_SHADOW));
+            }
+            ArrowsUtils2.drawWatermarkGlass(x, y, width, height, blur, new Vector4f(14.0F, 6.0F, 14.0F, 6.0F), highlight);
          }
-         ArrowsUtils2.drawWatermarkGlass(x, y, width, height, blur, new Vector4f(14.0F, 6.0F, 14.0F, 6.0F), highlight);
-         drawPrismIcon(0, x + 7.0F, y + 13.5F, 31.0F, HudAppearance.BADGE_ICON);
+         drawPrismIcon(0, x + 7.0F, y + 13.5F, 31.0F, custom ? HudAppearance.TEXT : HudAppearance.BADGE_ICON);
 
          ArrowsUtils2.m_5186(font, title, contentX, y + 8.0F, PRISM_TITLE_SIZE, HudAppearance.TEXT);
          ArrowsUtils2.m_5186(font, name, contentX + contentWidth - nameWidth, y + 11.0F, PRISM_NAME_SIZE, HudAppearance.SECONDARY_TEXT);

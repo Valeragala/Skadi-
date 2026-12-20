@@ -1,0 +1,8 @@
+allprojects {
+    afterEvaluate {
+        sourceSets.gametest.java.include('**/BaseFinderMarkerSmoke.java')
+        sourceSets.gametest.resources.setSrcDirs(['src/gametest/basefinder-markers'])
+        loom.runs.findAll { it.name == 'clientGameTest' }.each { it.runDir = 'build/basefinder-markers/world' }
+        tasks.named('runClientGameTest') { workingDir = file('build/basefinder-markers/world') }
+    }
+}

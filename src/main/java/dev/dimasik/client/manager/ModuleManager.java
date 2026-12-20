@@ -25,6 +25,7 @@ import dev.dimasik.client.module.combat.ElytraTarget;
 import dev.dimasik.client.module.combat.FastBow;
 import dev.dimasik.client.module.combat.HitBox;
 import dev.dimasik.client.module.combat.MaceHelper;
+import dev.dimasik.client.module.combat.NeuroTrain;
 import dev.dimasik.client.module.combat.NoEntityTrace;
 import dev.dimasik.client.module.combat.NoFriendDamage;
 import dev.dimasik.client.module.combat.PvPHelper;
@@ -35,10 +36,12 @@ import dev.dimasik.client.module.misc.AhHelper;
 import dev.dimasik.client.module.misc.AimingItems;
 import dev.dimasik.client.module.misc.AntiServerSwap;
 import dev.dimasik.client.module.misc.AnyDesk;
+import dev.dimasik.client.module.misc.AncientFarm;
 import dev.dimasik.client.module.misc.AppleFarmer;
 import dev.dimasik.client.module.misc.AutoAccept;
 import dev.dimasik.client.module.misc.AutoBrewerBuilder;
 import dev.dimasik.client.module.misc.AutoContract;
+import dev.dimasik.client.module.misc.AutoCraft;
 import dev.dimasik.client.module.misc.AutoDuel;
 import dev.dimasik.client.module.misc.AutoEvent;
 import dev.dimasik.client.module.misc.AutoFish;
@@ -51,10 +54,14 @@ import dev.dimasik.client.module.misc.AutoMineRW;
 import dev.dimasik.client.module.misc.AutoPotionSwap;
 import dev.dimasik.client.module.misc.AutoRespawn;
 import dev.dimasik.client.module.misc.AutoTool;
+import dev.dimasik.client.module.misc.SwapSettings;
 import dev.dimasik.client.module.misc.AutoWarden;
+import dev.dimasik.client.module.misc.BaseFinder;
 import dev.dimasik.client.module.misc.ChestStealer;
 import dev.dimasik.client.module.misc.ChatHelper;
 import dev.dimasik.client.module.misc.ClickFriend;
+import dev.dimasik.client.module.misc.Bots;
+import dev.dimasik.client.module.misc.CodesFarm;
 import dev.dimasik.client.module.misc.ClickPearl;
 import dev.dimasik.client.module.misc.ClientSounds;
 import dev.dimasik.client.module.misc.CreamyKeys;
@@ -316,6 +323,27 @@ public class ModuleManager extends ArrayList<Module> {
    private final ChestStealer f_10417 = new ChestStealer();
    private final AppleFarmer f_10418 = new AppleFarmer();
    private final AutoWarden f_10419 = new AutoWarden();
+   private final AncientFarm ancientFarm = new AncientFarm(xray);
+   private final BaseFinder baseFinder = new BaseFinder();
+   private final CodesFarm codesFarm = new CodesFarm();
+   private final Bots bots = new Bots();
+
+   public CodesFarm getCodesFarm() {
+      return this.codesFarm;
+   }
+
+   public AncientFarm getAncientFarm() {
+      return ancientFarm;
+   }
+
+   public BaseFinder getBaseFinder() {
+      return baseFinder;
+   }
+
+   public Bots getBots() {
+      return this.bots;
+   }
+
    private final WardenESP f_10420 = new WardenESP();
    private final Blocker f_10423 = new Blocker();
    private final AutoBuy f_10425 = new AutoBuy();
@@ -333,6 +361,7 @@ public class ModuleManager extends ArrayList<Module> {
    private final EcExploit f_10436 = new EcExploit();
    private final ClickFriend f_10437 = new ClickFriend();
    private final AutoTool f_10438 = new AutoTool();
+   private final SwapSettings swapSettings = new SwapSettings();
    private final HitWave f_10439 = new HitWave();
    private final AntiThors f_10440 = new AntiThors();
    private final KeyFinder f_10441 = new KeyFinder();
@@ -381,6 +410,10 @@ public class ModuleManager extends ArrayList<Module> {
    private final TargetESP targetESP = new TargetESP();
 
    public TargetESP getTargetESP() { return this.targetESP; }
+
+   private final NeuroTrain neuroTrain = new NeuroTrain();
+
+   public NeuroTrain getNeuroTrain() { return this.neuroTrain; }
    private final SkullFix f_10488 = new SkullFix();
 
    @Generated
@@ -433,6 +466,12 @@ public class ModuleManager extends ArrayList<Module> {
       this.add(this.f_10417);
       this.add(this.f_10418);
       this.add(this.f_10419);
+      this.add(ancientFarm);
+      this.add(baseFinder);
+      this.add(this.codesFarm);
+      this.add(this.bots);
+      this.add(new dev.dimasik.client.module.misc.DoubleJoin());
+      this.add(new AutoCraft());
       this.add(this.f_10423);
       this.add(this.f_10420);
       this.add(this.f_10367);
@@ -455,7 +494,6 @@ public class ModuleManager extends ArrayList<Module> {
       this.add(this.f_10373);
       this.add(this.f_10374);
       this.add(this.f_10450);
-      this.add(new dev.dimasik.client.module.render.Spirits());
       this.add(this.f_10400);
       this.add(this.f_10353);
       this.add(this.f_10396);
@@ -542,6 +580,7 @@ public class ModuleManager extends ArrayList<Module> {
       this.add(this.f_10434);
       this.add(this.f_10435);
       this.add(this.f_10438);
+      this.add(this.swapSettings);
       this.add(this.f_10440);
       this.add(this.f_10444);
       this.add(this.f_10451);
@@ -574,6 +613,7 @@ public class ModuleManager extends ArrayList<Module> {
       this.add(this.f_10485);
       this.add(this.f_10487);
       this.add(this.targetESP);
+      this.add(this.neuroTrain);
       this.add(this.f_10488);
       this.m_3578();
    }
@@ -937,6 +977,10 @@ public class ModuleManager extends ArrayList<Module> {
       return this.f_10401;
    }
 
+   public SwapSettings getSwapSettings() {
+      return this.swapSettings;
+   }
+
    @Generated
    public AutoTool m_3483() {
       return this.f_10438;
@@ -1029,8 +1073,11 @@ public class ModuleManager extends ArrayList<Module> {
 
    @Generated
    public AutoBuy m_3503() {
-      return this.f_10425;
+      var bot = dev.dimasik.client.system.bot.net.BotAttach.getModuleOwner();
+      return bot != null && bot.auction != null ? bot.auction : this.f_10425;
    }
+
+   public AutoBuy mainAutoBuy() { return this.f_10425; }
 
    @Generated
    public Particles m_3504() {

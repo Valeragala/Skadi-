@@ -2,7 +2,7 @@ package dev.dimasik.client.module.render;
 
 import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.PrimitiveTopology;
-import com.mojang.blaze3d.buffers.GpuBuffer;
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.buffers.Std140Builder;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -144,7 +144,7 @@ public class ShaderMist extends Module {
                   .putVec4(var10, var11, 0.0F, 0.0F)
                   .putVec4(0.0F, var16, var17, 0.0F)
                   .get();
-               GpuBuffer var20 = RenderSystem.getDevice().createBuffer(() -> f_17912, 128, var19);
+               VisualUpload var20 = VisualUpload.upload(() -> f_17912, 128, var19);
 
                try {
                   RenderPass var21 = var7.createRenderPass(() -> f_17911, var4.getColorTextureView(), Optional.empty());
@@ -153,7 +153,7 @@ public class ShaderMist extends Module {
                      var21.setPipeline(this.f_17869);
                      var21.bindTexture(f_17906, this.f_17870.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
                      var21.bindTexture(f_17907, var4.getDepthTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-                     var21.setUniform(f_17908, var20);
+                     var21.setUniform(f_17908, var20.buffer());
                      var21.draw(3, 1, 0, 0);
                   } catch (Throwable var27) {
                      if (var21 != null) {

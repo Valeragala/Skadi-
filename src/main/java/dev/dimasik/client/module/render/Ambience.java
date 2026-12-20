@@ -1,5 +1,7 @@
 package dev.dimasik.client.module.render;
 
+import dev.dimasik.client.system.render.VisualUpload;
+import dev.dimasik.client.module.misc.Optimization;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.PrimitiveTopology;
@@ -55,6 +57,8 @@ import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.resources.Identifier;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance.Attenuation;
 import net.minecraft.sounds.SoundEvents;
@@ -186,6 +190,11 @@ public class Ambience extends Module {
    private final CheckboxSetting f_8523;
    private final SliderSetting f_8524;
    private final CheckboxSetting f_8525;
+   private final MultiChoiceSetting f_9150;
+   private final SliderSetting f_9151;
+   private final SliderSetting f_9152;
+   private final SliderSetting f_9153;
+   private final SliderSetting f_9154;
    private final AhEvent2<AmbienceEvent> f_8526;
    private final AhEvent2<AirStuckEvent2> f_8527;
    private static final String f_8528 = "Ambience";
@@ -498,7 +507,7 @@ public class Ambience extends Module {
    private static final String f_8835 = "SkyShaderData";
    private static final String f_8836 = "Ambience shader sky layer";
    private static final long f_8837 = 80L;
-   private static final long f_8838 = 240L;
+   private static final long f_8838 = 256L;
    private static final long f_8839 = 160L;
    private static final long f_8840 = -1L;
    private static final long f_8841 = 240000L;
@@ -750,6 +759,24 @@ public class Ambience extends Module {
    private static final String f_9087 = "Переопределить";
    private static final String f_9088 = "Переопределить";
    private static final String f_9089 = "Переопределить";
+   private static final String f_9090 = "Хаббл";
+   private static final String f_9091 = "Снимок";
+   private static final String f_9092 = "Скопление галактик";
+   private static final String f_9093 = "Ядро Галактики";
+   private static final String f_9094 = "Звёздная колыбель";
+   private static final String f_9095 = "Орион";
+   private static final String f_9096 = "Эллиптики";
+   private static final String f_9097 = "Масштаб снимка";
+   private static final String f_9098 = "Глубина поля";
+   private static final String f_9099 = "Оживление";
+   private static final String f_9100 = "Тон темы";
+   private static final String f_9101 = "PhotoSampler";
+   private static final String f_9102 = "dimasik";
+   private static final Identifier f_9103 = Identifier.fromNamespaceAndPath(f_9102, "textures/sky/deep_field.png");
+   private static final Identifier f_9104 = Identifier.fromNamespaceAndPath(f_9102, "textures/sky/galactic_core.png");
+   private static final Identifier f_9105 = Identifier.fromNamespaceAndPath(f_9102, "textures/sky/star_nursery.png");
+   private static final Identifier f_9106 = Identifier.fromNamespaceAndPath(f_9102, "textures/sky/orion.png");
+   private static final Identifier f_9107 = Identifier.fromNamespaceAndPath(f_9102, "textures/sky/ellipticals.png");
 
    public boolean m_2984() {
       return this.m_776() && this.f_8484.m_7568(f_8777);
@@ -840,12 +867,17 @@ public class Ambience extends Module {
       float var12 = var8;
       boolean var13 = this.f_8489.m_7568(f_8843);
       boolean var14 = this.f_8489.m_7568(f_8844);
-      int var15 = this.f_8489.m_7568(f_8845)
-         ? 1
+      boolean var36 = this.f_8489.m_7568(f_9090);
+      int var15 = var36
+         ? 9
          : (
-            this.f_8489.m_7568(f_8846)
-               ? 2
-               : (this.f_8489.m_7568(f_8847) ? 3 : (this.f_8489.m_7568(f_8848) ? 5 : (this.f_8489.m_7568(f_8849) ? 6 : (var13 ? 7 : (var14 ? 8 : 4)))))
+            this.f_8489.m_7568(f_8845)
+               ? 1
+               : (
+                  this.f_8489.m_7568(f_8846)
+                     ? 2
+                     : (this.f_8489.m_7568(f_8847) ? 3 : (this.f_8489.m_7568(f_8848) ? 5 : (this.f_8489.m_7568(f_8849) ? 6 : (var13 ? 7 : (var14 ? 8 : 4)))))
+               )
          );
       int var16 = ThemeEditor.m_3820(ThemeColorRole.MAIN) | f_8850;
       int var17 = ThemeEditor.m_3820(ThemeColorRole.MAIN_TWO) | f_8851;
@@ -867,7 +899,7 @@ public class Ambience extends Module {
       MemoryStack var25 = MemoryStack.stackPush();
 
       try {
-         ByteBuffer var26 = Std140Builder.onStack(var25, 240)
+         ByteBuffer var26 = Std140Builder.onStack(var25, 256)
             .putMat4f(this.f_8467)
             .putMat4f(this.f_8468)
             .putVec4(var10, var11, var12, var9)
@@ -877,13 +909,16 @@ public class Ambience extends Module {
             .putVec4(var19.x, var19.y, var19.z, var19.w)
             .putVec4(var20.x, var20.y, var20.z, var20.w)
             .putVec4(var21, var34, var35, f_8858)
+            .putVec4(this.f_9151.m_8768(), this.f_9152.m_8768(), this.f_9153.m_8768(), this.f_9154.m_8768())
             .get();
          var2.writeToBuffer(this.f_8448.slice(), var26);
          RenderPass var27 = var2.createRenderPass(() -> f_9073, this.f_8447.getColorTextureView(), Optional.empty());
 
          try {
+            AbstractTexture var37 = f_11537.getTextureManager().getTexture(this.m_3112());
             var27.setPipeline(this.f_8431);
             var27.bindTexture(f_8859, var1.getDepthTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            var27.bindTexture(f_9101, var37.getTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
             var27.setUniform(f_8860, this.f_8448);
             var27.draw(3, 1, 0, 0);
          } catch (Throwable var32) {
@@ -1100,7 +1135,23 @@ public class Ambience extends Module {
    }
 
    private boolean m_3019() {
-      return this.f_8489.m_7568(f_9044) || this.f_8489.m_7568(f_9045);
+      return this.f_8489.m_7568(f_9044) || this.f_8489.m_7568(f_9045) || this.f_8489.m_7568(f_9090);
+   }
+
+   private boolean m_3113() {
+      return this.f_8489.m_7568(f_9090);
+   }
+
+   private Identifier m_3112() {
+      if (this.f_9150.m_7568(f_9093)) {
+         return f_9104;
+      } else if (this.f_9150.m_7568(f_9094)) {
+         return f_9105;
+      } else if (this.f_9150.m_7568(f_9095)) {
+         return f_9106;
+      } else {
+         return this.f_9150.m_7568(f_9096) ? f_9107 : f_9103;
+      }
    }
 
    public boolean m_3023() {
@@ -1415,7 +1466,7 @@ public class Ambience extends Module {
                   .putVec4((float)(this.f_8474 % f_8876), (float)(this.f_8475 % f_8877), var11, var12)
                   .putVec4(var14.x, var14.y, var14.z, 1.0F)
                   .get();
-               GpuBuffer var17 = RenderSystem.getDevice().createBuffer(() -> f_9072, 128, var16);
+               VisualUpload var17 = VisualUpload.upload(() -> f_9072, 128, var16);
 
                try {
                   RenderPass var18 = RenderSystem.getDevice()
@@ -1425,7 +1476,7 @@ public class Ambience extends Module {
                   try {
                      var18.setPipeline(this.f_8430);
                      var18.bindTexture(f_8878, var3.getDepthTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-                     var18.setUniform(f_8879, var17);
+                     var18.setUniform(f_8879, var17.buffer());
                      var18.draw(3, 1, 0, 0);
                   } catch (Throwable var24) {
                      if (var18 != null) {
@@ -1484,8 +1535,17 @@ public class Ambience extends Module {
                this.f_8455 = System.currentTimeMillis();
             }
 
-            int var5 = Math.max(1, (var4.width + 1 - 1) / 1);
-            int var6 = Math.max(1, (var4.height + 1 - 1) / 1);
+            // The procedural skies are smooth; the photo one and the star patterns of the other branches keep full size.
+            int divisor = Optimization.lightPost()
+                  && !this.m_3037()
+                  && !this.m_3053()
+                  && !this.m_3095()
+                  && !this.m_2992()
+                  && !this.f_8489.m_7568(f_9090)
+               ? 2
+               : 1;
+            int var5 = Math.max(1, (var4.width + divisor - 1) / divisor);
+            int var6 = Math.max(1, (var4.height + divisor - 1) / divisor);
             this.m_3093(var5, var6);
             this.m_2988();
             CommandEncoder var7 = RenderSystem.getDevice().createCommandEncoder();
@@ -2104,6 +2164,7 @@ public class Ambience extends Module {
          .m_2739(AmbienceComponent.f_7670, PrimitiveTopology.TRIANGLES)
          .m_2729(f_8566, UniformType.UNIFORM_BUFFER)
          .m_2741(f_8567)
+         .m_2741(f_9101)
          .m_2722();
       this.f_8432 = AmbienceComponent.m_2718()
          .m_2726(f_8568)
@@ -2275,7 +2336,8 @@ public class Ambience extends Module {
          new ModuleEntry(f_8650),
          new ModuleEntry(f_8651),
          new ModuleEntry(f_8652),
-         new ModuleEntry(f_8653)
+         new ModuleEntry(f_8653),
+         new ModuleEntry(f_9090)
       );
       this.f_8490 = new SliderSetting(f_8654, 1.0F, 0.0F, f_8655).m_828(f_8656).m_822(() -> this.m_2999() || this.m_2992());
       this.f_8491 = new SliderSetting(f_8657, f_8658, 0.0F, f_8659).m_828(f_8660).m_822(this::m_2999);
@@ -2328,6 +2390,19 @@ public class Ambience extends Module {
       this.f_8523 = new CheckboxSetting(f_8763, false).m_822(this.f_8520::m_8768);
       this.f_8524 = new SliderSetting(f_8764, f_8765, 0.0F, 1.0F).m_828(f_8766).m_822(() -> this.f_8520.m_8768() && this.f_8523.m_8768());
       this.f_8525 = new CheckboxSetting(f_8767, false);
+      this.f_9150 = new MultiChoiceSetting(
+            f_9091,
+            new ModuleEntry(f_9092),
+            new ModuleEntry(f_9093),
+            new ModuleEntry(f_9094),
+            new ModuleEntry(f_9095),
+            new ModuleEntry(f_9096)
+         )
+         .m_822(this::m_3113);
+      this.f_9151 = new SliderSetting(f_9097, 1.0F, 0.3F, 4.0F).m_828(0.05F).m_822(this::m_3113);
+      this.f_9152 = new SliderSetting(f_9098, 0.6F, 0.0F, 1.0F).m_828(0.05F).m_822(this::m_3113);
+      this.f_9153 = new SliderSetting(f_9099, 1.0F, 0.0F, 1.5F).m_828(0.05F).m_822(this::m_3113);
+      this.f_9154 = new SliderSetting(f_9100, 0.25F, 0.0F, 1.0F).m_828(0.05F).m_822(this::m_3113);
       this.f_8526 = this::m_3033;
       this.f_8527 = var1 -> this.m_3105();
       this.m_795(
@@ -2351,6 +2426,11 @@ public class Ambience extends Module {
          this.f_8501,
          this.f_8502,
          this.f_8503,
+         this.f_9150,
+         this.f_9151,
+         this.f_9152,
+         this.f_9153,
+         this.f_9154,
          this.f_8505,
          this.f_8506,
          this.f_8507,

@@ -4,7 +4,12 @@ import dev.dimasik.client.system.inventory.ItemUseNotice;
 import dev.dimasik.client.module.Category;
 import dev.dimasik.client.module.Module;
 import dev.dimasik.client.setting.impl.CheckboxSetting;
+import dev.dimasik.client.setting.impl.ColorSetting;
 import dev.dimasik.client.setting.impl.IntegerSetting;
+import dev.dimasik.client.setting.impl.SliderSetting;
+import dev.dimasik.client.system.combat.AimAssistEvent3;
+import dev.dimasik.client.system.inventory.HoldBindTracker;
+import dev.dimasik.client.system.render.ItemAreaPreview;
 import dev.dimasik.client.system.event.AhEvent;
 import dev.dimasik.client.system.aura.AuraEvent2;
 import dev.dimasik.mixin.MultiPlayerGameModeMixin;
@@ -40,6 +45,7 @@ import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
+import dev.dimasik.client.module.misc.SwapSettings;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
@@ -74,6 +80,11 @@ public class FuntimeHelper extends Module {
    private final IntegerSetting f_297;
    private final CheckboxSetting f_298;
    private final CheckboxSetting f_299;
+   private final CheckboxSetting previewSetting;
+   private final SliderSetting previewDelaySetting;
+   private final ColorSetting previewColorSetting;
+   private final List<FuntimeHelper.HelperBind> helperBinds = new ArrayList<>();
+   private final HoldBindTracker bindTracker = new HoldBindTracker();
    private final Queue<Map<BlockPos, BlockState>> f_300;
    private final Queue<TextureComponent2.ALB47PXWjX8QyH9A> f_301;
    private final Map<BlockPos, FuntimeHelper.hx5TQ16nieqnZGWW> f_302;
@@ -110,6 +121,7 @@ public class FuntimeHelper extends Module {
    private final AhEvent2<AhEvent> f_314;
    private final AhEvent2<AntiServerSwapEvent> f_315;
    private final AhEvent2<AimAssistEvent> f_316;
+   private final AhEvent2<AimAssistEvent3> previewListener;
    private static final String f_317 = "Funtime Helper";
    private static final String f_318 = "Помощник для сервера Funtime";
    private static final String f_319 = "Кнопка явной пыли";
@@ -211,6 +223,10 @@ public class FuntimeHelper extends Module {
       this.f_297 = new IntegerSetting(f_332);
       this.f_298 = new CheckboxSetting(f_333, true);
       this.f_299 = new CheckboxSetting(f_334, true);
+      this.previewSetting = new CheckboxSetting("Область при зажатии", true);
+      this.previewDelaySetting = new SliderSetting("Задержка показа, мс", 120.0F, 0.0F, 500.0F)
+         .m_822(this.previewSetting::m_8768);
+      this.previewColorSetting = new ColorSetting("Цвет области", 0xFF822010).m_822(this.previewSetting::m_8768);
       this.f_300 = new ConcurrentLinkedQueue<>();
       this.f_301 = new ConcurrentLinkedQueue<>();
       this.f_302 = new HashMap<>();
@@ -224,6 +240,21 @@ public class FuntimeHelper extends Module {
       this.f_314 = this::m_729;
       this.f_315 = this::m_742;
       this.f_316 = this::m_730;
+      this.previewListener = this::renderPreview;
+      this.bind(this.f_284, Items.SUGAR, f_366, FuntimeHelper.PreviewShape.RADIUS, 10.0F);
+      this.bind(this.f_285, Items.ENDER_EYE, f_367, FuntimeHelper.PreviewShape.RADIUS, 10.0F);
+      this.bind(this.f_286, Items.SNOWBALL, f_369, FuntimeHelper.PreviewShape.RADIUS, 7.0F);
+      this.bind(this.f_287, Items.DRIED_KELP, f_370, FuntimeHelper.PreviewShape.PLAST, 0.0F);
+      this.bind(this.f_288, Items.NETHERITE_SCRAP, f_368, FuntimeHelper.PreviewShape.CUBE, 1.99F);
+      this.bind(this.f_289, Items.FIRE_CHARGE, f_371, FuntimeHelper.PreviewShape.RADIUS, 10.0F);
+      this.bind(this.f_290, Items.PHANTOM_MEMBRANE, f_372, FuntimeHelper.PreviewShape.RADIUS, 2.0F);
+      this.bindPotion(this.f_291, f_373);
+      this.bindPotion(this.f_292, f_374);
+      this.bindPotion(this.f_293, f_375);
+      this.bindPotion(this.f_294, f_376);
+      this.bindPotion(this.f_295, f_377);
+      this.bindPotion(this.f_296, f_378);
+      this.bindPotion(this.f_297, f_379);
       this.m_795(
          this.f_284,
          this.f_285,
@@ -240,8 +271,19 @@ public class FuntimeHelper extends Module {
          this.f_296,
          this.f_297,
          this.f_298,
-         this.f_299
+         this.f_299,
+         this.previewSetting,
+         this.previewDelaySetting,
+         this.previewColorSetting
       );
+   }
+
+   private void bind(IntegerSetting key, Item item, String name, FuntimeHelper.PreviewShape shape, float radius) {
+      this.helperBinds.add(new FuntimeHelper.HelperBind(key, item, name, false, shape, radius));
+   }
+
+   private void bindPotion(IntegerSetting key, String name) {
+      this.helperBinds.add(new FuntimeHelper.HelperBind(key, Items.SPLASH_POTION, name, true, FuntimeHelper.PreviewShape.THROW, 4.0F));
    }
 
    private boolean m_710(BlockPos var1, Map<BlockPos, BlockState> var2) {
@@ -351,6 +393,7 @@ public class FuntimeHelper extends Module {
          this.f_304.removeIf(var0 -> var0.m_4229() <= System.currentTimeMillis());
          this.f_303.removeIf(var0 -> var0.m_4229() <= System.currentTimeMillis());
       }
+      this.syncBinds();
       this.m_736();
    }
 
@@ -460,63 +503,84 @@ public class FuntimeHelper extends Module {
       }
    }
 
+   /**
+    * Tap and hold: a press only arms the bind, the item goes off on release, so a quick tap still
+    * uses it at once while holding the key shows the area or the throw arc first.
+    */
    private void m_729(AhEvent var1) {
-      boolean var2 = var1.m_2116() == 1;
-      if (f_11537.gui.screen() == null) {
-         if (var2 && var1.m_2117() == this.f_284.m_8768()) {
-            this.m_739(Items.SUGAR, f_366);
+      int key = var1.m_2117();
+      if (key < 0) {
+         return;
+      }
+      if (var1.m_2116() == 1) {
+         if (f_11537.gui.screen() == null && this.bound(key)) {
+            this.bindTracker.press(key);
+         }
+      } else if (var1.m_2116() == 0 && this.bindTracker.release(key)) {
+         this.useBound(key);
+      }
+   }
+
+   private boolean bound(int key) {
+      for (FuntimeHelper.HelperBind bind : this.helperBinds) {
+         if (bind.key().m_8768() == key) {
+            return true;
+         }
+      }
+      return false;
+   }
+
+   private void useBound(int key) {
+      if (f_11537.player == null || f_11537.gui.screen() != null) {
+         return;
+      }
+      for (FuntimeHelper.HelperBind bind : this.helperBinds) {
+         if (bind.key().m_8768() == key) {
+            this.m_722(this.describe(bind));
+            return;
+         }
+      }
+   }
+
+   /** Releases binds whose key-up never arrived, e.g. after losing window focus. */
+   private void syncBinds() {
+      for (Integer key : this.bindTracker.collectLost()) {
+         this.useBound(key);
+      }
+   }
+
+   private FuntimeHelper.Class_8A3kF0GGDuXjlLnz describe(FuntimeHelper.HelperBind bind) {
+      return bind.potion()
+         ? new FuntimeHelper.Class_8A3kF0GGDuXjlLnz(Items.SPLASH_POTION, this.catalogEntry(bind.name()), bind.name().replace(f_380, ""))
+         : new FuntimeHelper.Class_8A3kF0GGDuXjlLnz(bind.item(), null, bind.name());
+   }
+
+   private AutoBuyComponent.Class_3w2x36ewkoAH3rZP catalogEntry(String name) {
+      return AutoBuyComponent.f_13386.stream().filter(entry -> entry.name().equals(name)).findFirst().orElse(null);
+   }
+
+   private void renderPreview(AimAssistEvent3 event) {
+      if (!this.previewSetting.m_8768() || f_11537.player == null || f_11537.level == null || !this.bindTracker.armed()) {
+         return;
+      }
+      long delay = (long)this.previewDelaySetting.m_8768().floatValue();
+      int line = this.previewColorSetting.m_8768();
+      int fill = AmbienceUtils.m_2306(line, 0.16F);
+      ItemAreaPreview preview = null;
+
+      for (FuntimeHelper.HelperBind bind : this.helperBinds) {
+         if (!this.bindTracker.held(bind.key().m_8768(), delay) || this.m_740(this.describe(bind)) < 0) {
+            continue;
+         }
+         if (preview == null) {
+            preview = new ItemAreaPreview(event);
          }
 
-         if (var2 && var1.m_2117() == this.f_285.m_8768()) {
-            this.m_739(Items.ENDER_EYE, f_367);
-         }
-
-         if (var2 && var1.m_2117() == this.f_288.m_8768()) {
-            this.m_739(Items.NETHERITE_SCRAP, f_368);
-         }
-
-         if (var2 && var1.m_2117() == this.f_286.m_8768()) {
-            this.m_739(Items.SNOWBALL, f_369);
-         }
-
-         if (var2 && var1.m_2117() == this.f_287.m_8768()) {
-            this.m_739(Items.DRIED_KELP, f_370);
-         }
-
-         if (var2 && var1.m_2117() == this.f_289.m_8768()) {
-            this.m_739(Items.FIRE_CHARGE, f_371);
-         }
-
-         if (var2 && var1.m_2117() == this.f_290.m_8768()) {
-            this.m_739(Items.PHANTOM_MEMBRANE, f_372);
-         }
-
-         if (var2 && var1.m_2117() == this.f_291.m_8768()) {
-            this.m_731(f_373);
-         }
-
-         if (var2 && var1.m_2117() == this.f_292.m_8768()) {
-            this.m_731(f_374);
-         }
-
-         if (var2 && var1.m_2117() == this.f_293.m_8768()) {
-            this.m_731(f_375);
-         }
-
-         if (var2 && var1.m_2117() == this.f_294.m_8768()) {
-            this.m_731(f_376);
-         }
-
-         if (var2 && var1.m_2117() == this.f_295.m_8768()) {
-            this.m_731(f_377);
-         }
-
-         if (var2 && var1.m_2117() == this.f_296.m_8768()) {
-            this.m_731(f_378);
-         }
-
-         if (var2 && var1.m_2117() == this.f_297.m_8768()) {
-            this.m_731(f_379);
+         switch (bind.shape()) {
+            case RADIUS -> preview.radius(bind.radius(), line, fill);
+            case CUBE -> preview.cube(bind.radius(), line, fill);
+            case PLAST -> preview.plast(line, fill);
+            case THROW -> preview.arc(0.5, 0.05, -20.0F, bind.radius(), line, fill);
          }
       }
    }
@@ -537,15 +601,6 @@ public class FuntimeHelper extends Module {
       }
    }
 
-   private void m_731(String var1) {
-      AutoBuyComponent.Class_3w2x36ewkoAH3rZP var2 = AutoBuyComponent.f_13386
-         .stream()
-         .filter(var1x -> var1x.name().equals(var1))
-         .findFirst()
-         .orElse(null);
-      this.m_722(new FuntimeHelper.Class_8A3kF0GGDuXjlLnz(Items.SPLASH_POTION, var2, var1.replace(f_380, "")));
-   }
-
    @Override
    public void m_732() {
       this.f_303.clear();
@@ -553,6 +608,7 @@ public class FuntimeHelper extends Module {
       this.f_300.clear();
       this.f_301.clear();
       this.f_302.clear();
+      this.bindTracker.clear();
       this.m_734();
       this.m_741();
    }
@@ -704,6 +760,11 @@ public class FuntimeHelper extends Module {
    }
 
    private void pauseInventoryInput(AuraEvent2 event) {
+      if (!SwapSettings.shouldStopMovement()) {
+         this.inventoryInputPaused = false;
+         return;
+      }
+
       if (f_11537.player != this.usePlayer || this.usePlayer == null || f_11537.gui.screen() != null
          || this.usePlayer.containerMenu != this.usePlayer.inventoryMenu
          || !this.usePlayer.inventoryMenu.getCarried().isEmpty()) {
@@ -726,6 +787,10 @@ public class FuntimeHelper extends Module {
    }
 
    private boolean hasPausedInventoryInput() {
+      if (!SwapSettings.shouldStopMovement()) {
+         return true;
+      }
+
       return this.inventoryInputPaused && f_11537.player.input.getMoveVector().lengthSquared() == 0.0F
          && !f_11537.player.input.keyPresses.jump();
    }
@@ -745,10 +810,6 @@ public class FuntimeHelper extends Module {
    private void m_738(TextureComponent2.ALB47PXWjX8QyH9A var1) {
       this.f_304.removeIf(var1x -> var1x.m_4232().distanceToSqr(var1.position()) < 1.0);
       this.f_304.add(new FuntimeItemPosition(var1.item(), var1.position(), this.m_733(), this.m_714(), System.currentTimeMillis() + var1.durationMs()));
-   }
-
-   private void m_739(Item var1, String var2) {
-      this.m_722(new FuntimeHelper.Class_8A3kF0GGDuXjlLnz(var1, null, var2));
    }
 
    private int m_740(FuntimeHelper.Class_8A3kF0GGDuXjlLnz var1) {
@@ -816,6 +877,17 @@ public class FuntimeHelper extends Module {
 
    public List<FuntimeItemPosition> m_744() {
       return this.f_303;
+   }
+
+   /** One helper key bind: what it throws and what its hold preview looks like. */
+   private record HelperBind(IntegerSetting key, Item item, String name, boolean potion, FuntimeHelper.PreviewShape shape, float radius) {
+   }
+
+   private enum PreviewShape {
+      RADIUS,
+      CUBE,
+      PLAST,
+      THROW;
    }
 
    private record Class_8A3kF0GGDuXjlLnz(Item item, AutoBuyComponent.Class_3w2x36ewkoAH3rZP catalogEntry, String name) {

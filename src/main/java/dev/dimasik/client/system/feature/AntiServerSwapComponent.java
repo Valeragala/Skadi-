@@ -1,5 +1,6 @@
 package dev.dimasik.client.system.feature;
 
+import dev.dimasik.client.module.misc.SwapSettings;
 import dev.dimasik.client.system.combat.AimbotUtils;
 import dev.dimasik.client.system.combat.AutoTotemComponent;
 import dev.dimasik.client.system.core.MinecraftContext;
@@ -82,6 +83,10 @@ public class AntiServerSwapComponent implements MinecraftContext {
    }
 
    public void m_911(AuraEvent2 var1) {
+      if (!SwapSettings.shouldStopMovement()) {
+         return;
+      }
+
       boolean var2 = true;
       boolean var3 = true;
 
@@ -123,9 +128,10 @@ public class AntiServerSwapComponent implements MinecraftContext {
    }
 
    private void m_913(AntiServerSwapComponent.hiajNRX0O7rkAEff var1) {
+      boolean immediate = SwapSettings.isImmediate();
       if (!AuraUtils5.m_4256()) {
          if (var1.m_897().length > 1) {
-            if (var1.m_894() == AntiServerSwapComponent.Class_8DVj7YpcJFMthHGD.START && var1.m_900().m_7443(var1.m_899())) {
+            if (var1.m_894() == AntiServerSwapComponent.Class_8DVj7YpcJFMthHGD.START && (immediate || var1.m_900().m_7443(var1.m_899()))) {
                var1.m_897()[var1.m_902()].run();
                var1.m_900().m_7442();
                var1.m_896().m_7442();
@@ -141,7 +147,7 @@ public class AntiServerSwapComponent implements MinecraftContext {
          }
 
          if (var1.m_894() == AntiServerSwapComponent.Class_8DVj7YpcJFMthHGD.END
-            && var1.m_896().m_7443(DimasikClient.m_9057().m_9049().m_2801().m_3455().m_5153().m_8768().intValue())) {
+            && (immediate || var1.m_896().m_7443(DimasikClient.m_9057().m_9049().m_2801().m_3455().m_5153().m_8768().intValue()))) {
             if (var1.m_903() != null) {
                var1.m_903().run();
             }

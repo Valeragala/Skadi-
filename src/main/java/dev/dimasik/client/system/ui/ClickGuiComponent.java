@@ -9,6 +9,56 @@ public final class ClickGuiComponent {
    private static float f_15705 = 1.0F;
    private static int f_15706 = 2;
    private static ClickGuiComponent.K4ufvBpHGycE5Var f_15707 = ClickGuiComponent.K4ufvBpHGycE5Var.DEFAULT;
+   public enum Style {
+      CLASSIC("classic", "Старый", "Old"),
+      NEO("neo", "Новый", "New");
+
+      private final String key, ru, en;
+
+      Style(String key, String ru, String en) {
+         this.key = key;
+         this.ru = ru;
+         this.en = en;
+      }
+
+      public String label() {
+         return ClickGuiUtils.m_804(ru, en);
+      }
+   }
+
+   /** Чем заканчивается закрытие нового меню: сразу на экране или после того, как оно повисело в мире. */
+   public enum CloseAnimation {
+      NONE("default", "Обычная", "Default"),
+      GLASS("glass", "Стекло", "Glass"),
+      DUST("dust", "Пыль", "Dust"),
+      VORTEX("vortex", "Воронка", "Vortex");
+
+      private final String key, ru, en;
+
+      CloseAnimation(String key, String ru, String en) {
+         this.key = key;
+         this.ru = ru;
+         this.en = en;
+      }
+
+      public String label() {
+         return ClickGuiUtils.m_804(ru, en);
+      }
+   }
+
+   private static Style style = Style.NEO;
+   private static final String STYLE_KEY = "Style";
+   public static final int SHADER_NONE = 0;
+   public static final int SHADER_NEBULA = 1;
+   public static final int SHADER_GLASS = 2;
+   public static final int SHADER_WAVES = 3;
+   public static final int SHADER_TOPO = 4;
+   private static int backgroundShader = SHADER_NONE;
+   private static final String SHADER_KEY = "BgShader";
+   private static boolean keepInWorld = true;
+   private static final String WORLD_KEY = "KeepInWorld";
+   private static CloseAnimation closeAnimation = CloseAnimation.NONE;
+   private static final String CLOSE_KEY = "CloseAnimation";
    private static final float f_15708 = 100.0F;
    private static final float f_15709 = 100.0F;
    private static final float f_15710 = 0.7F;
@@ -48,6 +98,10 @@ public final class ClickGuiComponent {
       var0.addProperty(f_15716, f_15705);
       var0.addProperty(f_15717, f_15706);
       var0.addProperty(f_15718, f_15707.f_15697);
+      var0.addProperty(STYLE_KEY, style.key);
+      var0.addProperty(SHADER_KEY, backgroundShader);
+      var0.addProperty(WORLD_KEY, keepInWorld);
+      var0.addProperty(CLOSE_KEY, closeAnimation.key);
       return var0;
    }
 
@@ -100,6 +154,30 @@ public final class ClickGuiComponent {
             m_5489(var0.get(f_15727).getAsInt());
          }
 
+         if (var0.has(STYLE_KEY) && var0.get(STYLE_KEY).isJsonPrimitive()) {
+            String key = var0.get(STYLE_KEY).getAsString();
+            style = Style.NEO;
+            for (Style candidate : Style.values()) {
+               if (candidate.key.equals(key)) style = candidate;
+            }
+         }
+
+         if (var0.has(SHADER_KEY) && var0.get(SHADER_KEY).isJsonPrimitive()) {
+            setBackgroundShader(var0.get(SHADER_KEY).getAsInt());
+         }
+
+         if (var0.has(WORLD_KEY) && var0.get(WORLD_KEY).isJsonPrimitive()) {
+            setKeepInWorld(var0.get(WORLD_KEY).getAsBoolean());
+         }
+
+         if (var0.has(CLOSE_KEY) && var0.get(CLOSE_KEY).isJsonPrimitive()) {
+            String key = var0.get(CLOSE_KEY).getAsString();
+            closeAnimation = CloseAnimation.NONE;
+            for (CloseAnimation candidate : CloseAnimation.values()) {
+               if (candidate.key.equals(key)) closeAnimation = candidate;
+            }
+         }
+
          f_15707 = ClickGuiComponent.K4ufvBpHGycE5Var.DEFAULT;
          if (var0.has(f_15728) && var0.get(f_15729).isJsonPrimitive()) {
             String var1 = var0.get(f_15730).getAsString();
@@ -119,6 +197,40 @@ public final class ClickGuiComponent {
 
    public static boolean m_5495() {
       return f_15703;
+   }
+
+   /** Выбран ли новый вид ClickGUI. */
+   public static Style style() {
+      return style;
+   }
+
+   public static void setStyle(Style value) {
+      style = value;
+   }
+
+   /** Остаётся ли новое меню после закрытия висеть в мире ({@link ClickGuiHologram}). */
+   public static boolean keepInWorld() {
+      return keepInWorld;
+   }
+
+   public static void setKeepInWorld(boolean value) {
+      keepInWorld = value;
+   }
+
+   public static CloseAnimation closeAnimation() {
+      return closeAnimation;
+   }
+
+   public static void setCloseAnimation(CloseAnimation value) {
+      closeAnimation = value;
+   }
+
+   public static int backgroundShader() {
+      return backgroundShader;
+   }
+
+   public static void setBackgroundShader(int value) {
+      backgroundShader = Math.clamp(value, SHADER_NONE, SHADER_TOPO);
    }
 
    public enum K4ufvBpHGycE5Var {

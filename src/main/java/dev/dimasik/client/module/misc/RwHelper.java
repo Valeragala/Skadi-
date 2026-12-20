@@ -1,5 +1,6 @@
 package dev.dimasik.client.module.misc;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.IndexType;
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
@@ -371,7 +372,7 @@ public class RwHelper extends Module {
          if (var2 <= 0) {
             var3.close();
          } else {
-            GpuBuffer var4 = null;
+            VisualUpload var4 = null;
 
             try {
                DrawState var5 = var3.drawState();
@@ -380,7 +381,7 @@ public class RwHelper extends Module {
                   AutoStorageIndexBuffer var7 = RenderSystem.getSequentialBuffer(var5.primitiveTopology());
                   GpuBuffer var8 = var7.getBuffer(var6);
                   IndexType var9 = var7.type();
-                  var4 = RenderSystem.getDevice().createBuffer(() -> f_32313, 32, var3.vertexBuffer());
+                  var4 = VisualUpload.upload(() -> f_32313, 32, var3.vertexBuffer());
                   CommandEncoder var10 = RenderSystem.getDevice().createCommandEncoder();
                   RenderTarget var11 = f_11537.gameRenderer.mainRenderTarget();
                   RenderPass var12 = var10.createRenderPass(

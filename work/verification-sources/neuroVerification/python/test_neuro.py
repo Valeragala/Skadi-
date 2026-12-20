@@ -5,6 +5,7 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[4]
 SPEC = importlib.util.spec_from_file_location("trainer", ROOT / "src/main/resources/assets/dimasik/neuro/python/train.py")
@@ -108,6 +109,35 @@ class NeuroPythonTest(unittest.TestCase):
         individual = sum(trainer.nll(network(xs.unsqueeze(0))[0], ys.unsqueeze(0)).mean()
                          for xs, ys in (first, second)) / 2
         self.assertAlmostEqual(batched.item(), individual.item(), places=6)
+
+    def test_training_windows_include_context_without_scoring_it(self):
+        sequence = [([float(i)] + [0] * 15, (.1, .1)) for i in range(60)]
+        first, second, third = trainer.windows([sequence])[:3]
+        self.assertEqual((first[2], second[2], third[2]), (0, 16, 16))
+        self.assertEqual(second[0][0, 0].item(), 0)
+        self.assertEqual(second[0][16, 0].item(), 16)
+        self.assertEqual(third[0][0, 0].item(), 16)
+        _, _, mask = trainer.batch([first, second, third], "cpu")
+        self.assertEqual(mask[1, :16].sum().item(), 0)
+        self.assertEqual(mask[1, 16:].sum().item(), 32)
+
+    def test_trajectory_warms_each_recurrent_state(self):
+        class MemoryNetwork:
+            hidden = 1
+
+            def step(self, x, state):
+                state = state + x[:, 4:5]
+                output = torch.cat((state, state * 0, state * 0 - 100, state * 0 - 100), 1)
+                return output, state
+
+        x = torch.zeros(2, 2, 16)
+        x[0, 0, 4] = 1
+        y = torch.zeros(2, 2, 2)
+        mask = torch.tensor([[0., 1.], [1., 0.]])
+        with mock.patch.object(torch, "rand", return_value=torch.zeros(2)), \
+             mock.patch.object(torch, "randn_like", side_effect=torch.zeros_like):
+            loss = trainer.trajectory_loss(MemoryNetwork(), x, y, mask, horizon=1)
+        self.assertAlmostEqual(loss.item(), .125, places=6)
 
     def test_recurrent_autograd(self):
         network = trainer.CompatibleGRU(4).double()

@@ -1,0 +1,9 @@
+// gradlew --offline -PbrewerGameTest -I work/verification-sources/doubleJoinVanillaGuest/test.gradle runClientGameTest
+// PC 2 is a real vanilla 26.2 client started from build/dj/vanilla.args. DJ_CASE=boss|waypoint|painting limits the run.
+allprojects {
+    afterEvaluate {
+        def testRoot = 'work/verification-sources/doubleJoinVanillaGuest'
+        sourceSets.gametest.java.setSrcDirs(["$testRoot/java"])
+        sourceSets.gametest.resources.setSrcDirs(["$testRoot/resources"])
+    }
+}

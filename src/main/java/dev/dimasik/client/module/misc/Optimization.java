@@ -19,12 +19,71 @@ public final class Optimization extends Module {
    private static Optimization f_16994;
    private final MultiChoiceSetting f_16995;
    private final CheckboxSetting f_16996;
+   private final CheckboxSetting visuals = new CheckboxSetting("Оптимизация визуалов", true);
+   private final CheckboxSetting hudShadows = new CheckboxSetting("Быстрые тени HUD", true);
+   private final CheckboxSetting fastBlur = new CheckboxSetting("Быстрое размытие", true);
+   private final CheckboxSetting hudBatch = new CheckboxSetting("Пакетный HUD", true);
+   private final CheckboxSetting itemCache = new CheckboxSetting("Кэш иконок предметов", true);
+   private final CheckboxSetting blockEsp = new CheckboxSetting("Быстрый BlockESP", true);
+   private final CheckboxSetting culling = new CheckboxSetting("Отсечение за камерой", true);
+   private final CheckboxSetting lightGlow = new CheckboxSetting("Лёгкое свечение", true);
+   private final CheckboxSetting lightPost = new CheckboxSetting("Лёгкие эффекты неба", true);
+
+   private static boolean enabled(CheckboxSetting setting) {
+      return setting.m_8768();
+   }
+
+   /** Reuses vertex buffers and groups particles by texture. */
+   public static boolean optimizeVisuals() {
+      return m_5848() && enabled(f_16994.visuals);
+   }
+
+   /** Panel shadows as one quad instead of a stack of translucent layers. */
+   public static boolean fastHudShadows() {
+      return m_5848() && enabled(f_16994.hudShadows);
+   }
+
+   /** Panel blur from a quarter-size copy of the scene instead of 81 samples of the full one. */
+   public static boolean fastBlur() {
+      return m_5848() && enabled(f_16994.fastBlur);
+   }
+
+   /** Consecutive direct HUD draws share one render pass. */
+   public static boolean batchHud() {
+      return m_5848() && enabled(f_16994.hudBatch);
+   }
+
+   /** Animated item icons are redrawn 20 times a second instead of every frame. */
+   public static boolean cacheItems() {
+      return m_5848() && enabled(f_16994.itemCache);
+   }
+
+   /** BlockESP: cached boxes, hidden faces skipped, empty sections not scanned. */
+   public static boolean fastBlockEsp() {
+      return m_5848() && enabled(f_16994.blockEsp);
+   }
+
+   /** Effects outside the view are not sent to the GPU. */
+   public static boolean cullVisuals() {
+      return m_5848() && enabled(f_16994.culling);
+   }
+
+   /** One blur level per entity glow. */
+   public static boolean lightGlow() {
+      return m_5848() && enabled(f_16994.lightGlow);
+   }
+
+   /** Procedural sky at half resolution, fewer ray steps in Atmosphere. */
+   public static boolean lightPost() {
+      return m_5848() && enabled(f_16994.lightPost);
+   }
+
    private final AhEvent2<AhEvent3> f_16997;
    private int f_16998;
    private int f_16999;
    private boolean f_17000;
    private static final String f_17001 = "Optimization";
-   private static final String f_17002 = "Повышает FPS за счёт оптимизации частиц, тайлов, дистанции, облаков и теней";
+   private static final String f_17002 = "Повышает FPS за счёт оптимизации частиц, тайлов, дистанции, облаков, теней, HUD и визуалов";
    private static final String f_17003 = "Режим";
    private static final String f_17004 = "Низкий";
    private static final String f_17005 = "Средний";
@@ -142,7 +201,19 @@ public final class Optimization extends Module {
       this.f_16998 = -1;
       this.f_16999 = -1;
       f_16994 = this;
-      this.m_795(this.f_16995, this.f_16996);
+      this.m_795(
+         this.f_16995,
+         this.f_16996,
+         this.visuals,
+         this.hudShadows,
+         this.fastBlur,
+         this.hudBatch,
+         this.itemCache,
+         this.blockEsp,
+         this.culling,
+         this.lightGlow,
+         this.lightPost
+      );
    }
 
    private void m_5853(AhEvent3 var1) {

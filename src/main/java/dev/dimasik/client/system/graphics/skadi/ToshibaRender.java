@@ -1,6 +1,7 @@
 package dev.dimasik.client.system.graphics.skadi;
 
 import com.mojang.blaze3d.PrimitiveTopology;
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.BlendFunction;
@@ -35,6 +36,16 @@ public final class ToshibaRender {
             this.tickDelta = tickDelta;
             this.projection = projection;
             matrices.mulPose(Minecraft.getInstance().gameRenderer.mainCamera().rotation().invert(new Quaternionf()));
+        }
+
+        /**
+         * Frame for the ClickGui preview: {@code base} already carries the whole way from a block around the dummy to a
+         * pixel in the preview box, so the camera rotation is not applied on top of it.
+         */
+        public RenderFrame(float tickDelta, GpuBufferSlice projection, org.joml.Matrix4f base) {
+            this.tickDelta = tickDelta;
+            this.projection = projection;
+            matrices.mulPose(base);
         }
         public PoseStack getPoseStack() { return matrices; }
         public float getTickDelta() { return tickDelta; }
@@ -110,17 +121,16 @@ public final class ToshibaRender {
 
     private static void upload(RenderLayer layer, MeshData mesh, boolean throughWalls, RenderFrame frame) {
         Minecraft mc = Minecraft.getInstance();
-        var target = mc.gameRenderer.mainRenderTarget();
-        if (target == null || target.getColorTextureView() == null) return;
+        if (!SkadiSurface.ready()) return;
         var texture = layer.texture == null ? null : mc.getTextureManager().getTexture(layer.texture);
         var device = RenderSystem.getDevice();
-        try (GpuBuffer vertices = device.createBuffer(() -> "TargetESP " + layer.name,
+        try (VisualUpload vertices = VisualUpload.upload(() -> "TargetESP " + layer.name,
                 GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer())) {
             var encoder = device.createCommandEncoder();
-            try (var pass = target.getDepthTextureView() == null
-                    ? encoder.createRenderPass(() -> "TargetESP", target.getColorTextureView(), Optional.empty())
-                    : encoder.createRenderPass(() -> "TargetESP", target.getColorTextureView(), Optional.empty(),
-                            target.getDepthTextureView(), OptionalDouble.empty())) {
+            try (var pass = SkadiSurface.depthView() == null
+                    ? encoder.createRenderPass(() -> "TargetESP", SkadiSurface.colorView(), Optional.empty())
+                    : encoder.createRenderPass(() -> "TargetESP", SkadiSurface.colorView(), Optional.empty(),
+                            SkadiSurface.depthView(), OptionalDouble.empty())) {
                 pass.setPipeline(layer.pipeline(throughWalls));
                 pass.setUniform("Projection", frame.getProjectionMatrix());
                 if (texture != null) {

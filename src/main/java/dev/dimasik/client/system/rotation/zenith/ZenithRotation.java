@@ -8,7 +8,6 @@ import java.util.Random;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
-import dev.dimasik.client.system.feature.AiTesterUtils;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
@@ -20,7 +19,6 @@ import org.slf4j.LoggerFactory;
 public final class ZenithRotation extends RotationStrategy {
     private record Models(BcCameraNet camera, KeyFixNet keys) {}
     private CompletableFuture<Models> loading;
-    private boolean reloading;
     private final Random random = new Random();
     private ZenithCamera camera;
     private KeyFixNet keys;
@@ -42,34 +40,6 @@ public final class ZenithRotation extends RotationStrategy {
 
     public static Path modelDirectory() {
         return FabricLoader.getInstance().getConfigDir().resolve("skadi").resolve("zenith");
-    }
-
-    public void modelStatus() {
-        Models current = loading == null ? null : loading.getNow(null);
-        AiTesterUtils.m_6731("[FunTime] " + (reloading ? "Обновление модели..." : current == null
-                ? "Модель ещё не загружена." : "Модель загружена: " + current.camera.source));
-        AiTesterUtils.m_6731("[FunTime] Совместимая модель: " + modelDirectory().resolve("bc_camera_testnerv.json"));
-        AiTesterUtils.m_6731("[FunTime] .neuro zenithreload — обновить; .neuro record/train — отдельная модель Neuro.");
-    }
-
-    /** Reload on a worker and keep the running model when validation fails. */
-    public void reloadModel() {
-        if (reloading) {
-            AiTesterUtils.m_6731("[FunTime] Модель уже загружается.");
-            return;
-        }
-        reloading = true;
-        AiTesterUtils.m_6731("[FunTime] Проверка модели...");
-        CompletableFuture.supplyAsync(ZenithRotation::loadModels).thenAccept(result -> Minecraft.getInstance().execute(() -> {
-            reloading = false;
-            if (result == null) {
-                AiTesterUtils.m_6731("[FunTime] Ошибка загрузки или проверки; прежняя модель сохранена. Подробности в latest.log.");
-                return;
-            }
-            loading = CompletableFuture.completedFuture(result);
-            resetContext();
-            AiTesterUtils.m_6731("[FunTime] Модель обновлена: " + result.camera.source);
-        }));
     }
 
     private static Models loadModels() {

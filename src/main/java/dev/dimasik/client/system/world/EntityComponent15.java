@@ -1,5 +1,6 @@
 package dev.dimasik.client.system.world;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import dev.dimasik.client.system.graphics.ShaderComponent4;
 import dev.dimasik.client.system.visual.AmbienceComponent;
 import dev.dimasik.client.system.visual.AmbienceUtils2;
@@ -120,7 +121,7 @@ public final class EntityComponent15 {
 
    private static GpuTextureView m_5234(GpuTextureView var0, int var1, int var2, float var3) {
       m_5231(var1, var2);
-      GpuBuffer var4 = null;
+      VisualUpload var4 = null;
 
       GpuTextureView var22;
       try {
@@ -128,14 +129,14 @@ public final class EntityComponent15 {
 
          try {
             ByteBuffer var6 = Std140Builder.onStack(var5, 16).putVec4(var3, 0.0F, 0.0F, 0.0F).get();
-            var4 = RenderSystem.getDevice().createBuffer(() -> f_14744, 128, var6);
+            var4 = VisualUpload.upload(() -> f_14744, 128, var6);
             CommandEncoder var7 = RenderSystem.getDevice().createCommandEncoder();
             RenderPass var8 = var7.createRenderPass(() -> f_14743, f_14734.getColorTextureView(), Optional.of(new Vector4f(0.0F)));
 
             try {
                var8.setPipeline(f_14733);
                var8.bindTexture(f_14740, var0, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-               var8.setUniform(f_14741, var4);
+               var8.setUniform(f_14741, var4.buffer());
                var8.draw(3, 1, 0, 0);
             } catch (Throwable var19) {
                if (var8 != null) {

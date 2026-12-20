@@ -1,5 +1,6 @@
 package dev.dimasik.client.system.visual;
 
+import dev.dimasik.client.module.misc.Optimization;
 import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
@@ -109,7 +110,7 @@ public final class AtmospherePostPipeline implements AutoCloseable {
                         (fogColor & 255) / 255F, settings.fogDistance())
                     .putVec4(settings.wind(), settings.snowSize(), settings.fogStrength(), settings.surfaceCoverage())
                     .putVec4(terrain.minX(), terrain.minZ(), SeasonalTerrainCache.SIZE, radiusChunks * 16)
-                    .putVec4(terrain.seconds(), settings.fallingLeaves() ? 1 : 0, settings.volumetricSnow() ? 1 : 0, 0).get();
+                    .putVec4(terrain.seconds(), settings.fallingLeaves() ? 1 : 0, settings.volumetricSnow() ? 1 : 0, Optimization.lightPost() ? 1 : 0).get();
                 if (uniforms == null || uniforms.isClosed()) {
                     uniforms = RenderSystem.getDevice().createBuffer(() -> "Atmosphere uniforms", 136, UNIFORM_BYTES);
                 }

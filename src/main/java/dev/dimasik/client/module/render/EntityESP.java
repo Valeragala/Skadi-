@@ -13,7 +13,7 @@ import dev.dimasik.client.system.chat.FriendComponent3;
 import dev.dimasik.client.system.combat.AimAssistEvent;
 import dev.dimasik.client.system.event.AhEvent2;
 import dev.dimasik.client.system.world.EntityComponent16;
-import dev.dimasik.client.ui.screen.Screen_8;
+import dev.dimasik.client.ui.screen.ClickGuiHost;
 import java.util.List;
 import lombok.Generated;
 import net.minecraft.world.entity.Entity;
@@ -56,7 +56,7 @@ public class EntityESP extends Module {
 
    private void m_4052() {
       if (f_11537.player != null && f_11537.level != null) {
-         if (f_11537.gui.screen() instanceof Screen_8 var1) {
+         if (f_11537.gui.screen() instanceof ClickGuiHost var1) {
             var1.openEntityEsp1Editor(this);
          }
       }

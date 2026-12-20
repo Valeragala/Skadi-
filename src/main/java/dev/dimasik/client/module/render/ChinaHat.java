@@ -1,5 +1,6 @@
 package dev.dimasik.client.module.render;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.IndexType;
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
@@ -316,7 +317,7 @@ public class ChinaHat extends Module {
          if (var2 == 0) {
             var3.close();
          } else {
-            GpuBuffer var4 = null;
+            VisualUpload var4 = null;
 
             try {
                DrawState var5 = var3.drawState();
@@ -324,7 +325,7 @@ public class ChinaHat extends Module {
                AutoStorageIndexBuffer var7 = RenderSystem.getSequentialBuffer(var5.primitiveTopology());
                GpuBuffer var8 = var7.getBuffer(var6);
                IndexType var9 = var7.type();
-               var4 = RenderSystem.getDevice().createBuffer(() -> f_16423, 32, var3.vertexBuffer());
+               var4 = VisualUpload.upload(() -> f_16423, 32, var3.vertexBuffer());
                RenderTarget var10 = f_11537.gameRenderer.mainRenderTarget();
                CommandEncoder var11 = RenderSystem.getDevice().createCommandEncoder();
                AbstractTexture var12 = f_11537.getTextureManager().getTexture(f_16193);
@@ -1035,7 +1036,7 @@ public class ChinaHat extends Module {
          if (var2 == 0) {
             var5.close();
          } else {
-            GpuBuffer var6 = null;
+            VisualUpload var6 = null;
 
             try {
                DrawState var7 = var5.drawState();
@@ -1043,7 +1044,7 @@ public class ChinaHat extends Module {
                AutoStorageIndexBuffer var9 = RenderSystem.getSequentialBuffer(var7.primitiveTopology());
                GpuBuffer var10 = var9.getBuffer(var8);
                IndexType var11 = var9.type();
-               var6 = RenderSystem.getDevice().createBuffer(() -> var4 + "", 32, var5.vertexBuffer());
+               var6 = VisualUpload.upload(() -> var4 + "", 32, var5.vertexBuffer());
                RenderTarget var12 = f_11537.gameRenderer.mainRenderTarget();
                CommandEncoder var13 = RenderSystem.getDevice().createCommandEncoder();
                RenderPass var14 = var13.createRenderPass(

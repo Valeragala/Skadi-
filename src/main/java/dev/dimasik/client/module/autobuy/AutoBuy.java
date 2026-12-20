@@ -10,11 +10,15 @@ import dev.dimasik.client.module.autobuy.holyworld.AutoBuyIcons;
 import dev.dimasik.client.setting.impl.CheckboxSetting;
 import dev.dimasik.client.setting.impl.SliderSetting;
 import dev.dimasik.client.module.autobuy.holyworld.AutoBuyCatalog;
+import dev.dimasik.client.module.autobuy.holyworld.AutoPayAmounts;
+import dev.dimasik.client.module.autobuy.telegram.TelegramBot;
+import dev.dimasik.client.module.autobuy.telegram.TelegramGameHost;
 import dev.dimasik.client.system.core.AhUtils;
 import dev.dimasik.client.system.feature.AutoBuyComponent;
 import dev.dimasik.client.system.event.AhEvent3;
 import dev.dimasik.client.system.event.AntiServerSwapEvent;
-import dev.dimasik.client.system.feature.AutoWardenUtils2;
+import dev.dimasik.client.system.bot.client.BotClient;
+import dev.dimasik.client.system.bot.net.BotAttach;
 import dev.dimasik.client.system.graphics.TextureComponent2;
 import dev.dimasik.client.system.event.AhEvent2;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
@@ -25,9 +29,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
-import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.network.Connection;
 import net.minecraft.network.HashedStack;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.chat.Component;
@@ -101,7 +103,7 @@ public class AutoBuy extends Module {
    private final List<AutoBuy.EfEV0McZpW4GEOT8> holyItems = new ArrayList<>();
    private Catalog catalog = Catalog.SPOOKY;
    private final FuntimeAuction funtimeAuction = new FuntimeAuction();
-   private Connection funtimeConnection;
+   private Object funtimeConnection;
    private int lastFuntimeAnarchy = -1;
    private final java.util.List<String> holyBannedSellers = new java.util.ArrayList<>();
    private boolean holyBanListEnabled = true;
@@ -109,7 +111,9 @@ public class AutoBuy extends Module {
    private String staffImportStatus = "";
    private String staffApiStatus = "";
    private String staffImportDebug = "Нажмите «Выкачать модераторов» для диагностики.";
-   private final HolyWorldBuyer holyBuyer = new HolyWorldBuyer(this);
+   private final BotClient bot;
+   private final AuctionSession session;
+   private final HolyWorldBuyer holyBuyer;
    private final CheckboxSetting f_11169;
    private final CheckboxSetting f_11170;
    private final SliderSetting f_11172;
@@ -123,14 +127,15 @@ public class AutoBuy extends Module {
    private final SliderSetting sellMarkup = new SliderSetting("Наценка (%)", 10.0F, 0.0F, 100.0F).m_828(1.0F);
    /** Global durability floor for every damageable item, independent of the per-item settings. */
    private final SliderSetting minDurability = new SliderSetting("Мин. прочность (%)", 0.0F, 0.0F, 100.0F).m_828(1.0F);
-   private final AutoSell autoSell = new AutoSell(this);
+   private final AutoSell autoSell;
    private final AutoBuyAntiAfk antiAfk = new AutoBuyAntiAfk();
    private final SpookyAfkRejoin spookyAfkRejoin = new SpookyAfkRejoin();
-   private Connection spookyCommandConnection;
+   private Object spookyCommandConnection;
    private long spookyCommandUntil;
    private String lastSpookyCommand;
    private int spookySwitchRetry;
    private final dev.dimasik.client.module.autobuy.history.PurchaseHistory purchaseHistory = new dev.dimasik.client.module.autobuy.history.PurchaseHistory();
+   private final TelegramBot telegram;
    private boolean f_11173;
    private int f_11175;
    private long f_11176;
@@ -156,7 +161,7 @@ public class AutoBuy extends Module {
    private long f_11197;
    private double f_11198;
    private double f_11199;
-   private final AutoParser autoParser = new AutoParser(this);
+   private final AutoParser autoParser;
    private boolean autoBuyDisabledDuringParsing;
    private long reparseSince;
    private long parserAuctionReopenAt;
@@ -224,7 +229,7 @@ public class AutoBuy extends Module {
 
    private boolean m_3897(AutoBuy.EfEV0McZpW4GEOT8 var1, ItemStack var2) {
       if (var1.holyEntry() != null) {
-         var lot = dev.dimasik.client.module.autobuy.holyworld.PriceParser.parseForMatch(var2);
+         var lot = session.parseLot(-1, var2);
          return lot != null && dev.dimasik.client.module.autobuy.holyworld.ItemMatcher.matches(var1.holyEntry(), lot);
       }
       return this.matchesStandardLot(var1, var2, this.m_3930(var2));
@@ -284,12 +289,12 @@ public class AutoBuy extends Module {
    public int getMinDurabilityPercent() { return Mth.clamp(Math.round(this.minDurability.m_8768()), 0, 100); }
    public void setMinDurabilityPercent(int percent) { this.minDurability.m_823((float)Mth.clamp(percent, 0, 100)); }
    /** True when a damageable stack at or above the global durability floor may be bought. */
-   private boolean durabilityAllowed(ItemStack stack) {
+   public boolean durabilityAllowed(ItemStack stack) {
       int floor = this.getMinDurabilityPercent();
       if (floor <= 0 || stack == null || stack.isEmpty() || stack.getMaxDamage() <= 0) return true;
       return durabilityPercent(stack) >= floor;
    }
-   private int durabilityPercent(ItemStack stack) {
+   public int durabilityPercent(ItemStack stack) {
       StringBuilder lore = new StringBuilder();
       ItemLore component = (ItemLore)stack.getComponents().get(DataComponents.LORE);
       if (component != null) {
@@ -297,6 +302,44 @@ public class AutoBuy extends Module {
       }
       return dev.dimasik.client.module.autobuy.holyworld.AutoBuyDurability.remaining(
          stack.getMaxDamage(), stack.getDamageValue(), lore.toString());
+   }
+   public TelegramBot getTelegram() { return this.telegram; }
+   public AuctionSession auctionSession() { return this.session; }
+
+   private boolean foregroundEvents() {
+      return bot == null ? BotAttach.getModuleOwner() == null && BotAttach.shouldDispatch(this)
+         : BotAttach.isAttached(bot) && !BotAttach.isProcessingMainSession();
+   }
+
+   private void dispatchAuctionMessage(String message) {
+      if (bot != null) {
+         this.handleAuctionMessage(message);
+      } else {
+         f_11537.execute(() -> {
+            if (this.m_776() && foregroundEvents()) this.handleAuctionMessage(message);
+         });
+      }
+   }
+
+   @Override
+   public void m_792() {
+      if (bot == null) super.m_792();
+      else { this.m_790(true); DimasikClient.m_9057().m_9051().m_9713(this); }
+   }
+
+   @Override
+   public void m_777() {
+      if (bot == null) super.m_777();
+      else {
+         this.m_790(false);
+         DimasikClient.m_9057().m_9051().m_9715(this);
+         this.m_732();
+      }
+   }
+
+   public boolean saveAuctionSettings() {
+      if (bot == null) return DimasikClient.m_9057().m_9049().m_2802().saveModuleSettings();
+      return bot.saveAuctionSettings(this.m_782());
    }
    public String getAutoSellStatus() { return this.autoSell.status(); }
    public dev.dimasik.client.module.autobuy.history.PurchaseHistory getPurchaseHistory() { return this.purchaseHistory; }
@@ -377,8 +420,7 @@ public class AutoBuy extends Module {
 
    long spookyCommandReadyAt() {
       if (this.catalog != Catalog.SPOOKY) return 0L;
-      var listener = f_11537.getConnection();
-      Connection connection = listener == null ? null : listener.getConnection();
+      Object connection = session.connection();
       if (connection != this.spookyCommandConnection) {
          this.spookyCommandConnection = connection;
          this.spookyCommandUntil = 0L;
@@ -391,7 +433,7 @@ public class AutoBuy extends Module {
    public boolean sendAuctionCommand(String command, long now) {
       if (now < this.spookyCommandReadyAt()) return false;
       if (this.catalog == Catalog.SPOOKY) this.lastSpookyCommand = command;
-      f_11537.player.connection.sendCommand(command);
+      session.command(command);
       return true;
    }
 
@@ -428,14 +470,8 @@ public class AutoBuy extends Module {
       }
    }
 
-   private void m_3902(boolean var1, boolean var2) {
-      if (f_11537.options != null && f_11537.player != null) {
-         f_11537.options.keyUp.setDown(false);
-         f_11537.options.keyDown.setDown(false);
-         f_11537.options.keyLeft.setDown(var1);
-         f_11537.options.keyRight.setDown(var2);
-         this.m_3931(false, false, var1, var2);
-      }
+   private void m_3902(boolean left, boolean right) {
+      session.movement(false, false, left, right);
    }
 
    private String m_3903(String var1) {
@@ -466,8 +502,8 @@ public class AutoBuy extends Module {
       this.f_11178 = 0L;
       this.m_3945();
       this.f_11190 = false;
-      if (f_11537.gui.screen() != null) {
-         f_11537.player.clientSideCloseContainer();
+      if (session.screenOpen()) {
+         session.closeLocally();
       }
 
       this.sendAuctionCommand(Integer.toString(var1), var2);
@@ -523,23 +559,23 @@ public class AutoBuy extends Module {
          || now - this.f_11177 < 1000L || this.funtimeAuction.switching()
          || !this.autoSell.canBuy() || this.holyBuyer.isPurchasing() || !this.m_3934()) return false;
 
-      var screen = f_11537.gui.screen();
-      if (screen != null && (!(screen instanceof ContainerScreen auction)
-         || !this.isAuctionScreen(auction) || !auction.getMenu().getCarried().isEmpty())) return false;
+      var screen = session.container();
+      if (session.screenOpen() && (screen == null
+         || !this.isAuctionScreen(screen) || !screen.menu().getCarried().isEmpty())) return false;
       this.m_3939();
       return this.autoParser.isRunning();
    }
 
-   private boolean isAuctionScreen(ContainerScreen screen) {
+   private boolean isAuctionScreen(AuctionSession.Container screen) {
       return this.isHolyWorld()
-         ? HolyWorldBuyer.auction(screen.getTitle().getString()) && !HolyWorldBuyer.confirmation(screen.getTitle().getString())
+         ? HolyWorldBuyer.auction(screen.title().getString()) && !HolyWorldBuyer.confirmation(screen.title().getString())
          : this.m_3921() && !this.m_3928(screen);
    }
 
    private boolean tickParserAuctionReopen(long now) {
       if (this.parserAuctionReopenAt == 0L) return false;
-      var screen = f_11537.gui.screen();
-      if ((screen instanceof ContainerScreen auction && this.isAuctionScreen(auction))
+      var screen = session.container();
+      if ((screen != null && this.isAuctionScreen(screen))
          || (now >= this.parserAuctionReopenAt && this.parserAuctionOpenAttempts >= PARSER_REOPEN_ATTEMPTS)) {
          this.parserAuctionReopenAt = 0L;
          return false;
@@ -563,14 +599,7 @@ public class AutoBuy extends Module {
    }
 
    private void m_3913() {
-      if (f_11537.options != null) {
-         f_11537.options.keyUp.setDown(false);
-         f_11537.options.keyDown.setDown(false);
-         f_11537.options.keyLeft.setDown(false);
-         f_11537.options.keyRight.setDown(false);
-      }
-
-      this.m_3931(false, false, false, false);
+      session.movement(false, false, false, false);
    }
 
    private void m_3914(String var1, long var2) {
@@ -582,10 +611,16 @@ public class AutoBuy extends Module {
    }
 
    public void m_3915(AhEvent3 var1) {
+      if (!foregroundEvents()) return;
+      this.tickAuction();
+   }
+
+   public void tickAuction() {
+      if (!this.m_776()) return;
       this.m_3912();
       long now = System.currentTimeMillis();
       if (this.spookyAfkRejoin.isRunning()) {
-         switch (this.spookyAfkRejoin.tick(f_11537, this, now)) {
+         switch (this.spookyAfkRejoin.tick(session, this, now)) {
             case JOINED -> {
                this.reparseSince = now;
                this.f_11189 = now + SPOOKY_REJOIN_SETTLE_MS;
@@ -595,8 +630,9 @@ public class AutoBuy extends Module {
          }
          return;
       }
-      if (f_11537.player != null && f_11537.level != null && f_11537.player.connection != null) {
-         this.antiAfk.tick(f_11537.player, this.f_11173 || this.autoParser.isRunning(), now);
+      if (session.player() != null && session.level() != null && session.connection() != null) {
+         this.antiAfk.tick(session.player(),
+            this.catalog != Catalog.SPOOKY && (this.f_11173 || this.autoParser.isRunning()), now);
          if (this.autoParser.isRunning()) {
             this.autoParser.tick();
             this.f_11170.m_823(this.autoParser.isRunning());
@@ -680,9 +716,8 @@ public class AutoBuy extends Module {
    }
 
    private boolean m_3921() {
-      return f_11537.gui.screen() != null && f_11537.gui.screen().getTitle() != null
-         ? TextureComponent2.m_6468(f_11537.gui.screen().getTitle().getString())
-         : false;
+      var container = session.container();
+      return container != null && TextureComponent2.m_6468(container.title().getString());
    }
 
    private void m_3922() {
@@ -714,16 +749,16 @@ public class AutoBuy extends Module {
    }
 
    private Boolean m_3927(boolean var1) {
-      if (f_11537.player == null) {
+      if (session.player() == null) {
          return var1;
       } else {
-         double var2 = f_11537.player.getX() - this.f_11198;
-         double var4 = f_11537.player.getZ() - this.f_11199;
+         double var2 = session.player().getX() - this.f_11198;
+         double var4 = session.player().getZ() - this.f_11199;
          double var6 = var2 * var2 + var4 * var4;
          if (var6 <= 1.0) {
             return var1;
          } else {
-            double var8 = Math.toRadians(f_11537.player.getYRot());
+            double var8 = Math.toRadians(session.player().getYRot());
             double var10 = Math.cos(var8) * -var2 + Math.sin(var8) * -var4;
             if (Math.abs(var10) > f_11261) {
                return var10 > 0.0;
@@ -734,8 +769,8 @@ public class AutoBuy extends Module {
       }
    }
 
-   private boolean m_3928(ContainerScreen var1) {
-      String var2 = this.m_3903(var1.getTitle().getString());
+   private boolean m_3928(AuctionSession.Container var1) {
+      String var2 = this.m_3903(var1.title().getString());
       return var2.contains(f_11249) || var2.contains(f_11250);
    }
 
@@ -754,7 +789,7 @@ public class AutoBuy extends Module {
    private String m_3930(ItemStack var1) {
       StringBuilder var2 = new StringBuilder(this.m_3903(var1.getHoverName().getString()));
       ItemLore var3 = (ItemLore)var1.getComponents().get(DataComponents.LORE);
-      if (var3 != null) {
+               if (var3 != null) {
          for (Component var5 : var3.lines()) {
             var2.append(' ').append(this.m_3903(var5.getString()));
          }
@@ -763,25 +798,19 @@ public class AutoBuy extends Module {
       return var2.toString();
    }
 
-   private void m_3931(boolean var1, boolean var2, boolean var3, boolean var4) {
-      if (f_11537.player != null && f_11537.player.input != null) {
-         Input var5 = f_11537.player.input.keyPresses;
-         if (var5 != null) {
-            f_11537.player.input.keyPresses = new Input(var1, var2, var3, var4, var5.jump(), var5.shift(), var5.sprint());
-         }
-      }
-   }
 
    public void m_3932(AntiServerSwapEvent var1) {
+      if (!foregroundEvents()) return;
       AuctionPackets.forEach(var1.m_5619(), this::handleAuctionPacket);
    }
 
-   private void handleAuctionPacket(Packet<?> packet) {
+   public void handleAuctionPacket(Packet<?> packet) {
+      if (!this.m_776()) return;
       long var2 = System.currentTimeMillis();
       if (packet instanceof ClientboundSoundPacket var11) {
          if (this.f_11173
-            && f_11537.player != null
-            && f_11537.gui.screen() instanceof ContainerScreen
+            && session.player() != null
+            && session.container() != null
             && ((SoundEvent)var11.getSound().value()).location().getPath().equals(f_11221)
             && this.m_3921()) {
             long var16 = this.f_11181;
@@ -790,7 +819,7 @@ public class AutoBuy extends Module {
                this.m_3924(f_11222, var2 - var16);
             }
 
-            this.f_11184 = f_11537.player.containerMenu.containerId;
+            this.f_11184 = session.player().containerMenu.containerId;
          }
       } else if (packet instanceof ClientboundContainerSetContentPacket var10) {
          if (this.f_11173 && this.f_11180 != 0L && var10.containerId() == this.f_11182) {
@@ -802,18 +831,19 @@ public class AutoBuy extends Module {
          }
       } else if (packet instanceof ClientboundSystemChatPacket var4) {
          String var15 = StringUtil.stripColor(var4.content().getString());
-         f_11537.execute(() -> { if (this.m_776()) this.handleAuctionMessage(var15); });
+         dispatchAuctionMessage(var15);
       } else if (packet instanceof ClientboundDisguisedChatPacket chat) {
          String message = StringUtil.stripColor(chat.message().getString());
-         f_11537.execute(() -> { if (this.m_776() && this.isFuntime()) this.handleAuctionMessage(message); });
+         if (this.isFuntime()) dispatchAuctionMessage(message);
       }
    }
 
    public void onFuntimeAuctionContent(ClientboundContainerSetContentPacket packet) {
+      var screen = session.container();
       if (this.m_776() && this.f_11173 && this.isFuntime()
-         && f_11537.gui.screen() instanceof ContainerScreen screen
-         && screen.getMenu().containerId == packet.containerId() && this.m_3921() && !this.m_3928(screen)) {
-         this.funtimeAuction.receivedPage(screen.getMenu());
+         && screen != null
+         && screen.menu().containerId == packet.containerId() && this.m_3921() && !this.m_3928(screen)) {
+         this.funtimeAuction.receivedPage(screen.menu());
       }
    }
 
@@ -827,8 +857,12 @@ public class AutoBuy extends Module {
             return;
          }
       }
-      if (this.spookyAfkRejoin.isRunning()) return;
-      if (this.catalog == Catalog.SPOOKY && this.f_11173 && cleaned.contains("недопустимо нажимать в режиме afk")) {
+      boolean afkKick = this.catalog == Catalog.SPOOKY && isSpookyAfkMessage(cleaned);
+      if (this.spookyAfkRejoin.isRunning()) {
+         if (afkKick) this.spookyAfkRejoin.retryHub(now);
+         return;
+      }
+      if (afkKick && this.f_11173) {
          this.startSpookyRejoin(now);
          return;
       }
@@ -855,6 +889,13 @@ public class AutoBuy extends Module {
          this.resumeAfterRejectedLot(cleaned, now);
       }
       this.autoSell.onMessage(message);
+      if (AutoSellRules.saleConfirmed(message)) {
+         AutoSellRules.Sale sale = AutoSellRules.parseSale(message);
+         this.telegram.notify(sale == null
+            ? "✅ Купили у вас\n" + message.strip()
+            : "✅ Купили " + sale.item() + (sale.count() > 1 ? " x" + sale.count() : "")
+               + " за " + sale.price() + sale.currency() + "\n👤 " + sale.buyer());
+      }
    }
 
    private void handleSpookyCommandCooldown(long now, long wait) {
@@ -864,7 +905,7 @@ public class AutoBuy extends Module {
       if (command == null) return;
 
       if (command.equals("hub")) {
-         this.spookyAfkRejoin.retryHub();
+         this.spookyAfkRejoin.retryHub(now);
       } else if (command.startsWith("ah search ")) {
          this.autoParser.retrySpookySearch(now);
       } else if (command.equals(Integer.toString(this.f_11192))) {
@@ -878,6 +919,12 @@ public class AutoBuy extends Module {
       }
    }
 
+   /** "Недопустимо нажимать в режиме AFK" / "Данная команда недоступна в режиме AFK". */
+   private static boolean isSpookyAfkMessage(String cleaned) {
+      return cleaned.contains("режиме afk")
+         && (cleaned.contains("недопустимо нажимать") || cleaned.contains("недоступна"));
+   }
+
    private void startSpookyRejoin(long now) {
       if (this.auctionAttempt != null) this.purchaseHistory.rejectAttempt(this.f_11177);
       this.autoSell.rejectPurchase();
@@ -886,14 +933,14 @@ public class AutoBuy extends Module {
       this.parserAuctionReopenAt = 0L;
       this.antiAfk.reset();
       this.m_3909();
-      if (!this.spookyAfkRejoin.start(f_11537, now)) {
+      if (!this.spookyAfkRejoin.start(session, now)) {
          this.stopAfterSpookyRejoinFailure("Не удалось определить анархию по скорборду.");
       }
    }
 
    private void stopAfterSpookyRejoinFailure(String reason) {
       this.m_3941(false);
-      f_11537.gui.hud.getChat().addClientSystemMessage(Component.literal("[AutoBuy] " + reason + " Авто-бай остановлен."));
+      session.message("[AutoBuy] " + reason + " Авто-бай остановлен.");
    }
 
    private void resumeSpookyAfterRateLimit(long now, long delay) {
@@ -924,8 +971,9 @@ public class AutoBuy extends Module {
       this.m_3940();
       this.f_11184 = this.f_11185 = -1;
       this.f_11190 = false;
-      if (f_11537.player != null && f_11537.gui.screen() instanceof ContainerScreen screen && this.m_3928(screen)) {
-         f_11537.player.closeContainer();
+      var screen = session.container();
+      if (session.player() != null && screen != null && this.m_3928(screen)) {
+         session.closeContainer();
          this.f_11176 = 0L;
       }
    }
@@ -978,7 +1026,7 @@ public class AutoBuy extends Module {
    }
 
    private int m_3937(AbstractContainerMenu var1, long now) {
-      String var2 = f_11537.player.getName().getString();
+      String var2 = session.player().getName().getString();
       int var3 = Math.min(45, this.m_3907(var1));
 
       for (int var4 = 0; var4 < var3; var4++) {
@@ -1040,7 +1088,7 @@ public class AutoBuy extends Module {
          this.m_3922();
       } else {
          if (this.autoSell.isBusy()) {
-            f_11537.gui.hud.getChat().addClientSystemMessage(Component.literal("Сначала завершите покупку или автопродажу."));
+            session.message("Сначала завершите покупку или автопродажу.");
             this.f_11170.m_823(false);
             return;
          }
@@ -1057,7 +1105,19 @@ public class AutoBuy extends Module {
    }
 
    public AutoBuy() {
+      this(null, null);
+   }
+
+   public AutoBuy(BotClient bot, TelegramBot sharedTelegram) {
       super(f_11205, f_11206, Category.AUTOBUY);
+      this.bot = bot;
+      this.session = new AuctionSession(bot);
+      this.holyBuyer = new HolyWorldBuyer(this);
+      this.autoSell = new AutoSell(this);
+      this.autoParser = new AutoParser(this);
+      this.telegram = sharedTelegram != null ? sharedTelegram : new TelegramBot(
+         net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("skadi/telegram.json"),
+         "https://api.telegram.org", new TelegramGameHost());
       this.f_11169 = new CheckboxSetting(f_11207, false);
       this.f_11170 = new CheckboxSetting(f_11208, false);
       this.f_11172 = new SliderSetting(f_11210, f_11211, 0.0F, f_11212).m_828(1.0F);
@@ -1087,6 +1147,9 @@ public class AutoBuy extends Module {
       this.m_795(this.holyItems.stream().map(AutoBuy.EfEV0McZpW4GEOT8::setting).toArray(SliderSetting[]::new));
       this.m_795(this.spookyItems.stream().map(AutoBuy.EfEV0McZpW4GEOT8::setting).toArray(SliderSetting[]::new));
       this.m_795(this.funtimeItems.stream().map(AutoBuy.EfEV0McZpW4GEOT8::setting).toArray(SliderSetting[]::new));
+      this.purchaseHistory.onPurchase(entry -> this.telegram.notify("🛒 Купил " + entry.displayName()
+         + " за " + AutoPayAmounts.format(entry.price())));
+      if (bot == null) this.telegram.start();
    }
 
    private void m_3940() {
@@ -1118,10 +1181,8 @@ public class AutoBuy extends Module {
    }
 
    private void m_3944(AbstractContainerMenu var1, int var2, ContainerInput var3) {
-      HashedStack var4 = HashedStack.create(var1.getCarried(), f_11537.player.connection.decoratedHashOpsGenenerator());
-      f_11537.player
-         .connection
-         .send(new ServerboundContainerClickPacket(var1.containerId, var1.getStateId(), (short)var2, (byte)0, var3, Int2ObjectMaps.emptyMap(), var4));
+      HashedStack var4 = session.hash(var1.getCarried());
+      session.send(new ServerboundContainerClickPacket(var1.containerId, var1.getStateId(), (short)var2, (byte)0, var3, Int2ObjectMaps.emptyMap(), var4));
    }
 
    private synchronized void m_3945() {
@@ -1140,8 +1201,8 @@ public class AutoBuy extends Module {
          if (!this.f_11196) {
             this.f_11196 = true;
             this.f_11197 = System.currentTimeMillis();
-            this.f_11198 = f_11537.player.getX();
-            this.f_11199 = f_11537.player.getZ();
+            this.f_11198 = session.player().getX();
+            this.f_11199 = session.player().getZ();
          }
 
          long var2 = Math.max(0L, System.currentTimeMillis() - this.f_11197);
@@ -1156,27 +1217,27 @@ public class AutoBuy extends Module {
    }
 
    private void tickFuntime() {
-      Connection connection = f_11537.player.connection.getConnection();
+      Object connection = session.connection();
       if (this.funtimeConnection != connection) {
          this.funtimeConnection = connection;
          this.lastFuntimeAnarchy = -1;
          this.funtimeAuction.reset();
       }
-      if (f_11537.gameMode == null || !this.m_3934()) return;
+      if (!session.canInteract() || !this.m_3934()) return;
 
       this.funtimeAuction.tick();
       long now = System.currentTimeMillis();
-      var screen = f_11537.gui.screen();
+      var screen = session.container();
       if (this.funtimeAuction.switching()) {
-          if (this.funtimeAuction.canReopen(f_11537.player.tickCount)
+          if (this.funtimeAuction.canReopen(session.player().tickCount)
              && (screen == null ? this.m_3898(now)
-                : screen instanceof ContainerScreen auction && this.m_3921() && !this.m_3928(auction))) {
+                : this.m_3921() && !this.m_3928(screen))) {
             this.funtimeAuction.reset();
          }
          return;
       }
 
-      if (!(screen instanceof ContainerScreen auction)) {
+      if (screen == null) {
          this.funtimeAuction.resetPages();
          if (screen == null && this.autoSell.canBuy() && now >= this.f_11189 && now - this.f_11176 >= f_11238) {
             this.m_3898(now);
@@ -1184,8 +1245,8 @@ public class AutoBuy extends Module {
          return;
       }
 
-      AbstractContainerMenu menu = auction.getMenu();
-      if (this.m_3928(auction)) {
+      AbstractContainerMenu menu = screen.menu();
+      if (this.m_3928(screen)) {
           if (this.auctionAttempt != null && menu.slots.size() > 1
             && now - this.f_11177 < f_11232 && now - this.f_11179 >= f_11234) {
             this.clickFuntime(menu, 1, ContainerInput.QUICK_MOVE);
@@ -1195,15 +1256,15 @@ public class AutoBuy extends Module {
       }
       if (!this.m_3921() || now < this.f_11189 || !this.autoSell.canBuy()) return;
       if (this.funtimeAuction.isSlow(menu)) {
-         int destination = FuntimeAuction.nextAnarchy(ThreadLocalRandom.current(), AutoWardenUtils2.m_9441(), this.lastFuntimeAnarchy);
+         int destination = FuntimeAuction.nextAnarchy(ThreadLocalRandom.current(), session.funtimeAnarchy(), this.lastFuntimeAnarchy);
          this.lastFuntimeAnarchy = destination;
          this.funtimeAuction.startSwitch();
          this.f_11195.clear();
           this.auctionAttempt = null;
           this.rejectedLots.clear();
-         f_11537.player.closeContainer();
-         f_11537.player.connection.sendCommand("an" + destination);
-         f_11537.gui.hud.getChat().addClientSystemMessage(Component.literal("Аукцион отвечает медленно, переходим на анархию " + destination));
+         session.closeContainer();
+         session.command("an" + destination);
+         session.message("Аукцион отвечает медленно, переходим на анархию " + destination);
          return;
       }
       if (this.funtimeAuction.awaitingPage()) {
@@ -1233,7 +1294,7 @@ public class AutoBuy extends Module {
    }
 
    private void clickFuntime(AbstractContainerMenu menu, int slot, ContainerInput action) {
-      f_11537.gameMode.handleContainerInput(menu.containerId, slot, 0, action, f_11537.player);
+      session.click(menu.containerId, slot, 0, action);
    }
 
    private void buyAuctionLot(AbstractContainerMenu menu, int slot, long now) {
@@ -1253,7 +1314,7 @@ public class AutoBuy extends Module {
    }
 
    private void m_3947() {
-      if (f_11537.gameMode != null && f_11537.player.containerMenu != null) {
+      if (session.canInteract() && session.player().containerMenu != null) {
          if (this.m_3934()) {
             long var1 = System.currentTimeMillis();
              if (var1 < this.spookyCommandReadyAt()) return;
@@ -1269,8 +1330,9 @@ public class AutoBuy extends Module {
             if (this.f_11190) {
                this.m_3923(var1);
             } else if (var1 >= this.f_11189) {
-               if (f_11537.gui.screen() instanceof ContainerScreen var3) {
-                  AbstractContainerMenu var7 = var3.getMenu();
+               var var3 = session.container();
+               if (var3 != null) {
+                  AbstractContainerMenu var7 = var3.menu();
                   if (this.m_3928(var3)) {
                      this.m_3940();
                      this.f_11184 = -1;
@@ -1333,12 +1395,12 @@ public class AutoBuy extends Module {
                      this.f_11178 = 0L;
                      this.m_3945();
                      if (var1 - this.f_11176 >= f_11237) {
-                        f_11537.player.clientSideCloseContainer();
+                        session.closeLocally();
                         this.m_3898(var1);
                      }
                   }
                } else {
-                  if (f_11537.gui.screen() == null && var1 - this.f_11176 >= f_11238) {
+                  if (!session.screenOpen() && var1 - this.f_11176 >= f_11238) {
                      this.m_3898(var1);
                   }
                }
@@ -1370,7 +1432,7 @@ public class AutoBuy extends Module {
       staffImportStatus = "Буфер · всего: " + names.size() + ", новых: " + added;
       staffApiStatus = "JSON из браузера импортирован";
       staffImportDebug = "Source: clipboard JSON\nEntries: " + names.size() + "\nAdded to ban list: " + added + "\n";
-      DimasikClient.m_9057().m_9049().m_2802().saveModuleSettings();
+      this.saveAuctionSettings();
    }
    public void downloadHolyStaff() {
       if (staffDownloading) return;
@@ -1392,7 +1454,7 @@ public class AutoBuy extends Module {
             staffImportStatus = result.source() + " · всего: " + result.names().size() + ", новых: " + added;
             staffApiStatus = result.apiStatus();
             staffImportDebug = result.debug() + "Added to ban list: " + added + "\n";
-            DimasikClient.m_9057().m_9049().m_2802().saveModuleSettings();
+            this.saveAuctionSettings();
          } finally { staffDownloading = false; }
       }));
    }

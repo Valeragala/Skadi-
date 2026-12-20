@@ -5,6 +5,7 @@ import dev.dimasik.client.DimasikClient;
 import dev.dimasik.client.module.Category;
 import dev.dimasik.client.module.Module;
 import dev.dimasik.client.setting.impl.CheckboxSetting;
+import dev.dimasik.client.setting.impl.BooleanSetting;
 import dev.dimasik.client.setting.impl.SliderSetting;
 import dev.dimasik.client.system.ui.ClickGuiUtils;
 import dev.dimasik.client.system.combat.AimbotComponent5;
@@ -12,6 +13,7 @@ import dev.dimasik.client.system.ui.ClickGuiComponent;
 import lombok.Generated;
 
 public class ClickGui extends Module {
+   private final BooleanSetting styleMenu;
    private final CheckboxSetting f_29222;
    private final SliderSetting f_29223;
    private final CheckboxSetting f_29224;
@@ -49,7 +51,7 @@ public class ClickGui extends Module {
    @Override
    public void m_789() {
       this.m_8280();
-      f_11537.gui.setScreen(DimasikClient.m_9057().m_9053().m_2276());
+      f_11537.gui.setScreen(DimasikClient.m_9057().m_9053().activeClickGui());
    }
 
    public boolean m_8276() {
@@ -88,11 +90,15 @@ public class ClickGui extends Module {
 
    public ClickGui() {
       super(f_29225, f_29226, Category.RENDER);
+      this.styleMenu = new BooleanSetting("Стиль меню").m_1474(() -> {
+         if (f_11537.gui.screen() instanceof dev.dimasik.client.ui.screen.Screen_8 classic) classic.openStyleMenu();
+         if (f_11537.gui.screen() instanceof dev.dimasik.client.ui.screen.NeoClickGuiScreen neo) neo.openStyleMenu();
+      });
       this.f_29222 = new CheckboxSetting(f_29227, false);
       this.f_29223 = new SliderSetting(f_29228, 1.0F, f_29229, f_29230).m_828(f_29231).m_822(this.f_29222::m_8768);
       this.f_29224 = new CheckboxSetting(f_29232, true);
       this.m_779().m_1367(344);
-      this.m_795(this.f_29223, this.f_29224);
+      this.m_795(this.styleMenu, this.f_29223, this.f_29224);
    }
 
    public void m_8280() {

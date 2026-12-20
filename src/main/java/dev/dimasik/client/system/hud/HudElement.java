@@ -32,11 +32,13 @@ public class HudElement implements MinecraftContext {
       this.hudAppearance = hud.hudAppearance();
       ModuleEntry[] options = this.layout == null
          ? new ModuleEntry[]{new ModuleEntry(HudAppearance.INHERIT), new ModuleEntry(HudAppearance.CLASSIC),
-            new ModuleEntry(HudAppearance.PRISM), new ModuleEntry(HudAppearance.AMBER)}
+            new ModuleEntry(HudAppearance.PRISM), new ModuleEntry(HudAppearance.AMBER), new ModuleEntry(HudAppearance.VOLT),
+            new ModuleEntry(HudAppearance.NEBULA)}
          : new ModuleEntry[]{new ModuleEntry(HudAppearance.INHERIT), new ModuleEntry(HudAppearance.CLASSIC),
-            new ModuleEntry(HudAppearance.PRISM)};
+            new ModuleEntry(HudAppearance.PRISM), new ModuleEntry(HudAppearance.VOLT), new ModuleEntry(HudAppearance.NEBULA)};
       this.appearance = new MultiChoiceSetting("Вид " + this.f_11517, options).m_822(() -> false);
       hud.m_795(this.appearance);
+      hud.registerElementAppearance(this.appearance);
       if (existingMenu != null) {
          existingMenu.withAppearance(this.appearance);
          return existingMenu;
@@ -72,6 +74,14 @@ public class HudElement implements MinecraftContext {
       return this.appearanceStyle() == HudAppearance.Style.AMBER;
    }
 
+   public final boolean usesVolt() {
+      return this.appearanceStyle() == HudAppearance.Style.VOLT;
+   }
+
+   public final boolean usesNebula() {
+      return this.appearanceStyle() == HudAppearance.Style.NEBULA;
+   }
+
    public final HudAppearance.Style appearanceStyle() {
       if (this.layout != null && this.layout.m_7568(this.amberLayout)) {
          return HudAppearance.Style.AMBER;
@@ -85,7 +95,7 @@ public class HudElement implements MinecraftContext {
 
    protected final void drawImmediatePanel(float x, float y, float width, float height, float rounding) {
       HudAppearance.Style style = this.appearanceStyle();
-      if (style != HudAppearance.Style.CLASSIC) {
+      if (style != HudAppearance.Style.CLASSIC || HudAppearance.hasShader()) {
          style.drawPanel(x, y, width, height, rounding, false);
          ArrowsUtils2.flushHudBatch();
       } else {
@@ -98,7 +108,7 @@ public class HudElement implements MinecraftContext {
    }
 
    protected final int badgeIconColor(int classic) {
-      return this.usesPrism() ? HudAppearance.BADGE_ICON : classic;
+      return this.usesPrism() ? (HudAppearance.hasShader() ? HudAppearance.TEXT : HudAppearance.BADGE_ICON) : classic;
    }
 
    public void m_4005() {
@@ -169,6 +179,23 @@ public class HudElement implements MinecraftContext {
 
    public boolean isDraggable() {
       return true;
+   }
+
+   /** Whether the HUD layout config stores this element's position. */
+   public boolean persistsPosition() {
+      return this.isDraggable();
+   }
+
+   public boolean hasPersistedPosition() {
+      return true;
+   }
+
+   public float persistedX() {
+      return this.m_3998();
+   }
+
+   public float persistedY() {
+      return this.m_3999();
    }
 
    @Generated

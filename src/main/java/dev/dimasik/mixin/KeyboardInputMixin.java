@@ -2,6 +2,7 @@ package dev.dimasik.mixin;
 
 import com.viaversion.viaversion.api.protocol.version.ProtocolVersion;
 import dev.dimasik.client.DimasikClient;
+import dev.dimasik.client.system.bot.gui.BotControlScreen;
 import dev.dimasik.client.system.aura.AuraUtils5;
 import dev.dimasik.client.system.world.LivingEntityMixinUtils;
 import dev.dimasik.client.system.rotation.RotationStrategy;
@@ -26,6 +27,12 @@ public class KeyboardInputMixin {
    @Inject(method = "tick", at = @At("HEAD"), cancellable = true)
    public void tick(CallbackInfo var1) {
       var1.cancel();
+      if (BotControlScreen.isControlContextActive()) {
+         KeyboardInput keyboard = (KeyboardInput)(Object)this;
+         keyboard.keyPresses = Input.EMPTY;
+         keyboard.moveVector = Vec2.ZERO;
+         return;
+      }
       AuraEvent2 var2 = new AuraEvent2(
          KeyboardInput.calculateImpulse(this.options.keyUp.isDown(), this.options.keyDown.isDown()),
          KeyboardInput.calculateImpulse(this.options.keyLeft.isDown(), this.options.keyRight.isDown()),

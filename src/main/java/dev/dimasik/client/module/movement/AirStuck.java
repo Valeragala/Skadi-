@@ -123,6 +123,10 @@ public class AirStuck extends Module {
       return this.m_776() && (!this.spookyMode.m_8768() || this.spookyFrozen);
    }
 
+   public boolean isSpookyFrozen() {
+      return this.m_776() && this.spookyMode.m_8768() && this.spookyFrozen;
+   }
+
    private void onSpookyPacket(AimbotEvent2 event) {
       if (this.spookyMode.m_8768() && this.spookyFrozen && event.m_7532() instanceof ServerboundMovePlayerPacket) event.m_1582(true);
    }

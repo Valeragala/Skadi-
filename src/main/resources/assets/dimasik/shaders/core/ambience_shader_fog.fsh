@@ -1,6 +1,7 @@
 #version 330
 
 uniform sampler2D DepthSampler;
+uniform sampler2D PhotoSampler;
 
 layout(std140) uniform ShaderFog {
     mat4 InvProjection;
@@ -12,6 +13,7 @@ layout(std140) uniform ShaderFog {
     vec4 AuroraColor;
     vec4 NebulaColor;
     vec4 ExtraParams;
+    vec4 PhotoParams;
 };
 
 in vec2 TexCoord;
@@ -574,9 +576,252 @@ vec3 quantumNebulaSky(vec3 d, float fade) {
     return stardustSaturate3(color);
 }
 
+// ---------------------------------------------------------------------------
+// Photo driven deep sky.
+// The texture is never shown as a flat print: it is pulled apart into a smooth
+// gas field (domain warped, advected, re-lit) and a catalogue of point sources
+// that are re-synthesised as procedural stars with halos, spikes and twinkle.
+// ---------------------------------------------------------------------------
+
+vec2 photoWrapUv(vec2 uv) {
+    vec2 t = abs(fract(uv * 0.5) * 2.0 - 1.0);
+    return clamp(t, vec2(0.0015), vec2(0.9985));
+}
+
+vec3 photoFetch(vec2 uv) {
+    return texture(PhotoSampler, photoWrapUv(uv)).rgb;
+}
+
+vec3 photoFetchSoft(vec2 uv, float radius) {
+    vec3 c = photoFetch(uv) * 2.0;
+    c += photoFetch(uv + vec2(radius, radius));
+    c += photoFetch(uv + vec2(radius, -radius));
+    c += photoFetch(uv + vec2(-radius, radius));
+    c += photoFetch(uv + vec2(-radius, -radius));
+    return c / 6.0;
+}
+
+float photoLum(vec3 c) {
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+float photoHash21(vec2 p) {
+    p = fract(p * vec2(127.1, 311.7));
+    p += dot(p, p + 34.56);
+    return fract(p.x * p.y);
+}
+
+// Stereographic shell: no pole stretch overhead, the only singularity sits
+// below the horizon where the layer is faded out anyway. A different shell
+// radius makes the layer sweep at a different rate -> parallax when you look
+// around.
+vec2 photoShell(vec3 d, float shell) {
+    return d.xz / max(d.y + shell, 0.25);
+}
+
+// One shell of re-synthesised stars. The cell grid decides where a star may
+// live, the frame decides whether there is a point source there, how bright it
+// is and what colour it has; the core, halo, spikes and twinkle are drawn here.
+vec3 photoStarShell(vec2 uv, float cells, float threshold, float sharp, float bright, float time, float spikes, bool wide) {
+    vec2 g = uv * cells;
+    vec2 cell = floor(g);
+    float h = photoHash21(cell);
+    float h2 = photoHash21(cell + vec2(57.3, 19.7));
+    if (photoHash21(cell + vec2(11.9, 83.1)) < 0.44) {
+        return vec3(0.0);
+    }
+
+    vec2 jitter = (vec2(h, h2) - 0.5) * 0.92;
+    vec2 p = fract(g) - 0.5 - jitter;
+    float r2 = dot(p, p);
+    if (r2 > 0.26) {
+        return vec3(0.0);
+    }
+
+    vec2 at = (cell + 0.5 + jitter) / cells;
+    vec3 src = wide ? photoFetchSoft(at, 0.0030) : photoFetch(at);
+    vec2 off = vec2(0.0125, 0.0085);
+    vec3 bg = (photoFetch(at + off) + photoFetch(at - off)) * 0.5;
+
+    // only a genuine point source, not bright gas, becomes a star
+    float peak = photoLum(src) - photoLum(bg);
+    float mag = smoothstep(threshold, threshold + 0.18, peak);
+    if (mag <= 0.002) {
+        return vec3(0.0);
+    }
+
+    float core = exp(-r2 * sharp);
+    float halo = exp(-r2 * sharp * 0.085) * 0.14;
+    float rare = smoothstep(0.55, 1.0, mag) * spikes;
+    float spike = (exp(-abs(p.x) * sharp * 0.09) * exp(-abs(p.y) * sharp * 1.40)
+                 + exp(-abs(p.y) * sharp * 0.09) * exp(-abs(p.x) * sharp * 1.40)) * rare;
+    float twinkle = 0.66 + 0.34 * sin(time * (1.5 + h * 4.6) + h * 41.0);
+
+    float srcLum = max(photoLum(src), 0.0015);
+    vec3 tint = mix(vec3(1.0), src / srcLum, 0.55);
+    return tint * (core * 1.90 + halo + spike * 0.70) * mag * twinkle * bright;
+}
+
+// Stars laid out in direction space, so their size never depends on how far
+// the frame is magnified. The frame only says how rich this patch of sky is
+// and what colour its light has.
+vec3 photoDirStars(vec3 d, float scale, float threshold, float rich, vec3 lightCol, float bright, float time, float spikes) {
+    vec3 g = d * scale;
+    vec3 cell = floor(g);
+    vec3 local = fract(g) - 0.5;
+    float h = stardustHash31(cell);
+    float alive = smoothstep(threshold, 1.0, h) * rich;
+    if (alive <= 0.002) {
+        return vec3(0.0);
+    }
+
+    vec2 p = local.xy + local.z * vec2(0.41, -0.33);
+    float r2 = dot(p, p);
+    float core = exp(-r2 * mix(420.0, 900.0, h));
+    float halo = exp(-r2 * mix(22.0, 55.0, h)) * 0.16;
+    float rare = smoothstep(0.985, 1.0, h) * spikes;
+    float spike = (exp(-abs(p.x) * 70.0) * exp(-abs(p.y) * 420.0)
+                 + exp(-abs(p.y) * 70.0) * exp(-abs(p.x) * 420.0)) * rare;
+    float twinkle = 0.66 + 0.34 * sin(time * (2.0 + h * 7.0) + h * 83.0);
+
+    vec3 tint = mix(vec3(1.0), lightCol, 0.45);
+    return tint * (core * 2.0 + halo + spike * 0.75) * alive * twinkle * bright;
+}
+
+vec3 photoSky(vec3 d, float fade) {
+    vec3 themeA = max(PurpleColor.rgb, vec3(0.02));
+    vec3 themeB = max(AuroraColor.rgb, vec3(0.02));
+
+    float time = CameraTime.w * max(Params.x, 0.01) * 6.0;
+    float zoom = max(PhotoParams.x, 0.05);
+    float depth = clamp(PhotoParams.y, 0.0, 1.0);
+    float anim = clamp(PhotoParams.z, 0.0, 1.5);
+    float tintAmt = clamp(PhotoParams.w, 0.0, 1.0);
+
+    // spin about the world axis, then tilt the field like a celestial pole
+    vec3 dr = rotX(0.30) * rotY(time * 0.010) * d;
+
+    // the main shell lays the frame over the whole visible dome exactly once,
+    // so the mirrored repeat only ever happens under the horizon
+    vec2 pNear = photoShell(dr, 1.00) * (0.5 / zoom);
+    vec2 pMid = photoShell(dr, 1.00 + depth * 0.55) * (0.78 / zoom);
+    vec2 pFar = photoShell(dr, 1.00 + depth * 1.30) * (1.22 / zoom);
+
+    // advection: the gas is pushed around by a slow curl-ish noise field
+    vec2 flow = vec2(
+        stardustFbm2(pNear * 3.2 + vec2(time * 0.034, -time * 0.021)),
+        stardustFbm2(pNear * 3.2 + vec2(9.2 - time * 0.027, 4.7 + time * 0.030))
+    ) - 0.5;
+    vec2 warp = flow * (0.055 * anim);
+
+    float swirl = (stardustFbm3(vec3(pNear * 2.1, time * 0.045)) - 0.5) * 0.30 * anim;
+    float cs = cos(swirl);
+    float sn = sin(swirl);
+
+    vec2 uvNear = mat2(cs, -sn, sn, cs) * pNear + 0.5 + warp;
+    vec2 uvMid = mat2(cs, sn, -sn, cs) * pMid + vec2(0.31, 0.64) + warp * 1.7;
+    vec2 uvFar = pFar + vec2(0.72, 0.21) - warp * 2.4;
+
+    // The frame is read only as a LOW frequency map: where the gas is, how
+    // dense it is and what colour it glows. Everything the eye reads as detail
+    // is generated below, so the sky never shows the texture's own pixels.
+    vec3 cloud = photoFetchSoft(uvNear, 0.0155);
+    vec3 cloudWide = photoFetchSoft(uvNear, 0.0420);
+    float chR = photoFetch(uvNear + warp * 0.40).r;
+    float chB = photoFetch(uvNear - warp * 0.40).b;
+    cloud = vec3(mix(cloud.r, chR, 0.35), cloud.g, mix(cloud.b, chB, 0.35));
+
+    float rawLum = photoLum(cloud);
+    float cloudLum = max(rawLum - 0.090, 0.0) * 1.10;
+
+    // --- procedural structure, in direction space: resolution independent ---
+    // stretched sampling: the structure comes out as drawn-out filaments
+    // instead of round cells, which is what nebula gas actually looks like
+    vec3 dn = dr + vec3(0.0, 0.0, time * 0.0015);
+    vec3 an = vec3(dn.x * 1.0, dn.y * 0.34, dn.z * 1.0);
+    float s1 = stardustFbm3(an * 15.0 + vec3(time * 0.025, -time * 0.018, 0.0));
+    float s2 = stardustFbm3(an * 44.0 - vec3(time * 0.016, 0.0, time * 0.012));
+    float s3 = stardustNoise3(dn * 118.0);
+    float micro = s1 * 0.50 + s2 * 0.32 + s3 * 0.18;
+
+    float ridge = 1.0 - abs(s2 * 2.0 - 1.0);
+    ridge = pow(max(ridge, 0.0), 2.2);
+    float lane = smoothstep(0.56, 0.92, s1) * smoothstep(0.44, 0.88, s2);
+
+    // Bright cores stay smooth, faint outskirts get the filaments: that is
+    // how real gas reads, and it keeps the structure from looking like foam.
+    float structAmt = mix(0.85, 0.20, smoothstep(0.18, 0.78, cloudLum));
+
+    float gas = pow(cloudLum, 2.00);
+    gas *= mix(1.0, 0.42 + 1.16 * micro, structAmt);
+    gas += gas * ridge * (0.60 * structAmt);
+    gas *= 1.0 - lane * (0.50 * structAmt);
+    gas *= 0.86 + 0.14 * sin(time * 0.42 + rawLum * 6.2);
+
+    float density = clamp(gas * 1.6, 0.0, 1.0);
+
+    vec3 photoTone = cloudWide / max(photoLum(cloudWide), 0.0015);
+    vec3 themeTone = mix(themeA, themeB, clamp(density * 1.7, 0.0, 1.0)) * 1.30;
+    vec3 tone = mix(photoTone, themeTone, tintAmt);
+
+    vec3 color = tone * gas * 1.60;
+    color += mix(tone, vec3(1.0), 0.25) * pow(density, 2.4) * 0.80;
+
+    // deeper shells, dimmer and cooler, give the field thickness
+    float midL = max(photoLum(photoFetchSoft(uvMid, 0.0260)) - 0.090, 0.0);
+    float farL = max(photoLum(photoFetchSoft(uvFar, 0.0380)) - 0.090, 0.0);
+    color += mix(tone, themeB, 0.45) * pow(midL, 1.7) * (0.55 + 0.70 * s2) * 0.34;
+    color += mix(tone, themeA, 0.55) * pow(farL, 1.9) * (0.60 + 0.55 * s3) * 0.20;
+
+    // --- stars -----------------------------------------------------------
+    float starsOn = step(0.5, ExtraParams.x);
+    vec3 lightCol = mix(photoTone, mix(themeA, themeB, 0.5), tintAmt);
+
+    // bright named points still come straight out of the frame
+    vec3 stars = photoStarShell(uvNear, 110.0, 0.040, 300.0, 1.45, time, 1.0, true);
+
+    // dense field in direction space: always pin sharp, density follows the frame
+    float rich = smoothstep(0.015, 0.30, rawLum);
+    float richHi = smoothstep(0.05, 0.45, rawLum);
+    stars += photoDirStars(dr, 150.0, 0.955, 0.45 + 0.55 * rich, lightCol, 1.30, time, 1.0);
+    stars += photoDirStars(dr + vec3(0.013, -0.007, 0.019), 330.0, 0.962, rich, lightCol, 0.95, time * 1.3, 0.0);
+    stars += photoDirStars(dr - vec3(0.021, 0.011, -0.008), 720.0, 0.970, richHi, lightCol, 0.60, time * 0.8, 0.0) * starsOn;
+    stars += photoDirStars(dr + vec3(0.004, 0.017, 0.006), 1450.0, 0.976, richHi, lightCol, 0.34, time * 1.7, 0.0) * starsOn;
+    color += stars;
+
+    // the field dims toward the horizon, the way a real sky does
+    color *= mix(0.52, 1.0, smoothstep(-0.05, 0.72, d.y));
+
+    float horizon = 1.0 - smoothstep(0.0, 0.42, d.y);
+    color += mix(themeA, themeB, 0.5) * horizon * 0.030;
+
+    color *= fade;
+    return stardustExposureTone(color, 1.25);
+}
+
+// At half size one pixel stands for several of the scene, and the later upscale also reads its neighbours.
+// It is sky (the smallest reversed depth) if any of those pixels is, or silhouettes get a dark rim.
+float skyDepth(vec2 uv) {
+    vec2 size = vec2(textureSize(DepthSampler, 0));
+    if (abs(dFdx(uv.x)) * size.x < 1.5) {
+        return texture(DepthSampler, uv).r;
+    }
+
+    ivec2 last = ivec2(size) - 1;
+    ivec2 corner = ivec2(floor(uv * size - 1.5));
+    float depth = 1.0;
+    for (int x = 0; x < 4; x++) {
+        for (int y = 0; y < 4; y++) {
+            depth = min(depth, texelFetch(DepthSampler, clamp(corner + ivec2(x, y), ivec2(0), last), 0).r);
+        }
+    }
+
+    return depth;
+}
+
 void main() {
     vec2 uv = TexCoord;
-    float depth = texture(DepthSampler, uv).r;
+    float depth = skyDepth(uv);
     float skyMask = smoothstep(Params.y, Params.z, 1.0 - depth);
     if (skyMask <= 0.001) {
         discard;
@@ -599,6 +844,10 @@ void main() {
         effect = plasma(ray, PurpleColor.rgb, AuroraColor.rgb, time);
     } else if (modeIndex == 6) {
         effect = milkyWay(ray, PurpleColor.rgb, AuroraColor.rgb, time);
+    } else if (modeIndex == 9) {
+        float fade = smoothstep(-0.18, 0.10, ray.y);
+        float rainDim = mix(1.0, 0.62, clamp(ExtraParams.z, 0.0, 1.0));
+        effect = stardustSaturate3(photoSky(ray, fade) * rainDim);
     } else if (modeIndex == 7 || modeIndex == 8) {
         float fade = smoothstep(-0.20, 0.08, ray.y) * (1.0 - smoothstep(0.992, 1.0, ray.y) * 0.08);
         vec3 sky = modeIndex == 7 ? originSky(ray, fade) : quantumNebulaSky(ray, fade);

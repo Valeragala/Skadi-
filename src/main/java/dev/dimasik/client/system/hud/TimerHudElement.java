@@ -2,6 +2,7 @@ package dev.dimasik.client.system.hud;
 
 import dev.dimasik.client.system.animation.BoundedAnimation;
 import dev.dimasik.client.system.combat.AimAssistEvent;
+import dev.dimasik.client.system.combat.AimbotComponent5;
 import dev.dimasik.client.system.event.AhEvent2;
 import dev.dimasik.client.system.inventory.ArmorDurabilityUtils;
 import dev.dimasik.client.system.inventory.ArrowsUtils2;
@@ -59,6 +60,14 @@ public class TimerHudElement extends HudElement {
          float var2 = Mth.clamp(Timer.f_20820 / Timer.f_20819, 0.0F, 1.0F);
          this.f_11270.m_9283(var2);
          String var3 = (int)Timer.f_20820 + "";
+         if (this.usesVolt()) {
+            this.renderVoltTimer(var3);
+            return;
+         }
+         if (this.usesNebula()) {
+            this.renderNebulaTimer(var3);
+            return;
+         }
          float var4 = ArmorDurabilityUtils.m_9591().m_7383().m_2157(f_11279, f_11280, 0.0F);
          float var5 = ArmorDurabilityUtils.m_9588().m_7383().m_2157(var3, f_11281, 0.0F);
          float var6 = f_11282 + var4 + var5 + f_11283;
@@ -68,7 +77,7 @@ public class TimerHudElement extends HudElement {
          ArrowsUtils2.m_5201(ArmorDurabilityUtils.m_9591(), ArmorDurabilityUtils.m_9588());
 
          try {
-            if (this.appearanceStyle() != HudAppearance.Style.CLASSIC) {
+            if (this.appearanceStyle() != HudAppearance.Style.CLASSIC || HudAppearance.hasShader()) {
                this.drawPanel(var7, var8 - 1.0F, var6, f_11284, f_11285, true);
             } else {
                ArrowsUtils2.m_5185(var7, var8 - 1.0F, var6, f_11284, f_11285);
@@ -99,6 +108,67 @@ public class TimerHudElement extends HudElement {
          this.m_4012(var6);
          this.m_4007(f_11303);
       }
+   }
+
+   private void renderNebulaTimer(String value) {
+      var font = ArmorDurabilityUtils.m_9588();
+      var icons = ArmorDurabilityUtils.m_9591();
+      float valueWidth = Math.max(AimbotComponent5.m_4847(font, "00", 13), AimbotComponent5.m_4847(font, value, 13));
+      float ring = 14.0F;
+      float width = NebulaHud.CHIP + 2.0F + valueWidth + 8.0F + ring + 7.0F;
+      float left = this.m_3998();
+      float top = this.m_3993();
+      float center = top + NebulaHud.CHIP * 0.5F;
+      float progress = this.f_11270.m_9288();
+      this.m_4012(width);
+      this.m_4007(NebulaHud.CHIP);
+      this.m_4013();
+      ArrowsUtils2.m_5201(font, icons);
+      try {
+         float valueX = NebulaHud.chip(left, top, width, f_11286);
+         ArrowsUtils2.m_5186(font, value, valueX + valueWidth - AimbotComponent5.m_4847(font, value, 13), NebulaHud.textY(center, 13), 13,
+            HudAppearance.NEBULA_TEXT);
+         float ringX = left + width - 7.0F - ring;
+         float ringY = center - ring * 0.5F;
+         int tone = progress < 0.25F ? HudAppearance.NEBULA_WARN : HudAppearance.nebulaBlend(1.0F - progress);
+         ArrowsUtils2.m_5191(ringX, ringY, ring, 2.0F, 1.0F, HudAppearance.NEBULA_TRACK);
+         if (progress > 0.01F) {
+            ArrowsUtils2.m_5191(ringX, ringY, ring, 2.0F, progress, tone);
+         }
+      } finally {
+         ArrowsUtils2.m_5193(font, icons);
+         this.m_4005();
+      }
+   }
+
+   private void renderVoltTimer(String value) {
+      var font = ArmorDurabilityUtils.m_9588();
+      var icons = ArmorDurabilityUtils.m_9591();
+      float iconWidth = AimbotComponent5.m_4847(icons, f_11286, 12);
+      float valueWidth = Math.max(AimbotComponent5.m_4847(font, "00", 13), AimbotComponent5.m_4847(font, value, 13));
+      float barWidth = 28.0F;
+      float width = 30.0F + iconWidth + valueWidth + barWidth;
+      float height = HudAppearance.VOLT_CHIP;
+      float left = this.m_3998();
+      float top = this.m_3993();
+      float center = top + height * 0.5F;
+      float progress = this.f_11270.m_9288();
+      this.m_4013();
+      ArrowsUtils2.m_5201(font, icons);
+      try {
+         HudAppearance.drawVoltChip(left, top, width, height, 1.0F);
+         ArrowsUtils2.m_5186(icons, f_11286, left + 8.0F, HudAppearance.voltTextY(center, 12), 12, HudAppearance.VOLT_ACCENT);
+         float valueX = left + 14.0F + iconWidth;
+         ArrowsUtils2.m_5186(font, value, valueX + valueWidth - AimbotComponent5.m_4847(font, value, 13),
+            HudAppearance.voltTextY(center, 13), 13, HudAppearance.VOLT_TEXT);
+         int bar = progress < 0.25F ? HudAppearance.VOLT_WARN : HudAppearance.VOLT_ACCENT;
+         HudAppearance.drawVoltBar(left + width - 10.0F - barWidth, center - 1.5F, barWidth, 3.0F, progress, bar);
+      } finally {
+         ArrowsUtils2.m_5193(font, icons);
+         this.m_4005();
+      }
+      this.m_4012(width);
+      this.m_4007(height);
    }
 
    public TimerHudElement() {

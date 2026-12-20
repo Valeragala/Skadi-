@@ -427,6 +427,7 @@ public class BetterHudElement extends ArrayList<HudElement> {
       this.add(this.f_15260);
       this.contextMenus.add(this.f_15260.settingsMenu());
       this.f_15261 = new TargetHudHudElement(var1, var3, var4, var5, var6, var7, var14, var15);
+      hud.m_795(this.f_15261.totemCounterSetting());
       this.addWidget(hud, this.f_15261, this.f_15261.m_6247());
       this.f_15262 = new PotionsHudElement(var2);
       this.addWidget(hud, this.f_15262, this.f_15262.m_9200());

@@ -174,7 +174,7 @@ public class RotationManager extends AutoJoinerProfile {
          } else if (var4 != null && var4.getTargetPosition() != null) {
             if (this.activeStrategy != var4) {
                if (this.activeStrategy == null && (var4 instanceof FtTestRotation || var4 instanceof FtNewRotation
-                     || var4 instanceof HolyWorldRotation || var4 instanceof SpookyTestRotation || var4 instanceof Sp2Rotation
+                     || var4 instanceof HolyWorldRotation || var4 instanceof SpookyTestRotation || var4 instanceof Sp2Rotation || var4 instanceof SpookyTimeRotation
                      || var4 instanceof NeuroV2Rotation || var4 == var3.getZenithRotation())) {
                   this.cameraRotation.set(f_11537.player.getYRot(), f_11537.player.getXRot());
                   this.calculatedRotation.set(this.cameraRotation);
@@ -348,6 +348,31 @@ public class RotationManager extends AutoJoinerProfile {
          f_11537.player.xRotO = view.y;
       }
       return true;
+   }
+
+   /** Moves the camera to {@code aim} and ends the owner's rotation; another module's rotation is left alone. */
+   public void snapView(RotationStrategy owner, Vector2f aim) {
+      RotationStrategy active = this.getActiveStrategy();
+      if (f_11537.player == null || active != null && active != owner) {
+         return;
+      }
+      if (owner != null) {
+         DimasikClient.m_9057().m_9049().m_2813().clearRotation(owner);
+         owner.m_1801();
+      }
+      this.activeStrategy = null;
+      // Keep yaw continuous so the camera does not spin through full turns.
+      float yaw = f_11537.player.getYRot() + Mth.wrapDegrees(aim.x - f_11537.player.getYRot());
+      Vector2f view = new Vector2f(yaw, Mth.clamp(aim.y, -90.0F, 90.0F));
+      this.cameraRotation.set(view);
+      this.calculatedRotation.set(view);
+      this.requestedRotation.set(view);
+      this.interpolatedRotation.set(view);
+      this.previousInterpolatedRotation.set(view);
+      f_11537.player.setYRot(view.x);
+      f_11537.player.setXRot(view.y);
+      f_11537.player.yRotO = view.x;
+      f_11537.player.xRotO = view.y;
    }
 
    @Generated

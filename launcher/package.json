@@ -1,0 +1,19 @@
+{
+  "name": "skadi-recode-launcher",
+  "productName": "Skadi Recode Launcher",
+  "version": "1.0.0",
+  "description": "Windows launcher for Skadi Recode and the installed Skadi Fabric profile.",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "package": "electron-packager . \"Skadi Recode Launcher\" --platform=win32 --arch=x64 --asar --out=../build/launcher --overwrite --icon=ui/assets/skadi.ico"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.6.2"
+  },
+  "dependencies": {
+    "yauzl": "3.4.0"
+  }
+}

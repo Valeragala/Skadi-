@@ -50,6 +50,10 @@ public final class SkadiTargetEffects {
    private float renderPartialTicks = 0.0F;
    private Vec3 lastTargetPos = null;
    private final ArrayList<GlowPoint> bmwPoints = new ArrayList<>();
+   private final SkadiTargetShapes shapes = new SkadiTargetShapes();
+   private final SkadiGlowShapes glow = new SkadiGlowShapes();
+   private final Matrix4f shellMatrix = new Matrix4f();
+   private final SkadiOccluder occluder = new SkadiOccluder();
 
    private static final int ORBIT_PARTICLE_COUNT = 3;
    private static final float ORBIT_BASE_RADIUS = 0.4F;
@@ -75,12 +79,19 @@ public final class SkadiTargetEffects {
    private long compassTimestamp4 = System.currentTimeMillis();
    private long compassTimestamp5 = System.nanoTime();
 
+   private final TargetFieldRenderer fields = new TargetFieldRenderer();
+   private final BlackHoleRenderer blackHole = new BlackHoleRenderer();
+   private String holeBirth = BlackHoleMotion.BIRTH_SINGULARITY, holeDeath = BlackHoleMotion.DEATH_IMPLODE;
+
    public SkadiTargetEffects() {
       for (int i = 0; i < ORBIT_PARTICLE_COUNT; i++) orbitTrails[i] = new ArrayList<>();
    }
    public void clear() {
       if (active.isEmpty()) return;
       if (active.equals("Торус")) TorusReflectionRenderer.getInstance().release();
+      if (active.equals("Жидкое стекло")) SkadiShellRenderer.getInstance().release();
+      fields.release();
+      blackHole.release();
       active = "";
       lastTarget = orbitLastTarget = null;
       lastTargetPos = null;
@@ -89,10 +100,26 @@ public final class SkadiTargetEffects {
       currentTimeSpirits = spiritsRingLastTime = orbitLastTime = 0;
       animationNurik = spiritsRingAngle = orbitMovingAngle = orbitShrinkValue = compassValue23 = appearValue = 0;
       compassTimestamp5 = System.nanoTime();
+      shapes.reset();
+      glow.reset();
       alpha.set(0); size.set(0); hurtColorAnimation.set(0);
    }
-   public void draw(RenderFrame frame, LivingEntity target, String mode, int color, boolean hurtColor, float ringSpeed, float imageSize) {
-      if (!active.equals(mode) || (target != null && lastTarget != target)) clear();
+   /** Which appear and disappear animation "Черная дыра" plays. */
+   public void blackHoleStyle(String birth, String death) {
+      holeBirth = birth;
+      holeDeath = death;
+   }
+   public void draw(RenderFrame frame, LivingEntity target, String mode, int color, int second, boolean hurtColor,
+         float ringSpeed, float imageSize, boolean throughWalls, boolean throughTarget, float effectSize,
+         float effectOpacity, float glowPower) {
+      boolean switched = target != null && lastTarget != target;
+      if (!active.equals(mode)) {
+         clear();
+      } else if (switched) {
+         // Same effect, new target: the glow modes hand over without restarting their clock, the rest start clean.
+         if (SkadiGlowShapes.isGlowMode(mode)) glow.handover();
+         else clear();
+      }
       if (lastTarget != null && lastTarget.level() != aM_.level) clear();
       boolean live = target != null && target.isAlive();
       if (live) lastTarget = target;
@@ -103,6 +130,24 @@ public final class SkadiTargetEffects {
       this.ringSpeed = ringSpeed;
       renderPartialTicks = frame.getTickDelta();
       lastTargetPos = lastTarget.getPosition(renderPartialTicks);
+      // With "Сквозь таргета" off, the body itself hides whatever has swung behind it, walls still ignored.
+      occluder.configure(!throughTarget, lastTarget);
+      if (BlackHoleRenderer.MODE.equals(mode)) {
+         // Runs on its own clock: the shared fade below is over long before the hole has finished collapsing.
+         blackHole.motion().update(live, ringSpeed, holeBirth, holeDeath);
+         if (blackHole.motion().finished()) {
+            clear();
+            return;
+         }
+         Vec3 offset = lastTargetPos.add(0, lastTarget.getBbHeight() * 0.5, 0)
+            .subtract(aM_.gameRenderer.mainCamera().position());
+         Matrix4f model = new Matrix4f(frame.getPoseStack().last().pose())
+            .translate((float) offset.x, (float) offset.y, (float) offset.z);
+         blackHole.draw(frame.getProjectionMatrix(), model, !throughWalls, throughTarget, color, second,
+            hurtPulse(lastTarget), hurtColor, lastTarget.getBbHeight(), lastTarget.getBbWidth(), effectSize,
+            effectOpacity, glowPower);
+         return;
+      }
       alpha.update();
       alpha.run(live ? 1.0 : 0.0, 0.35F, Easings.QUART_OUT);
       appearValue = animateTo(appearValue, live ? 1 : 0, 0.05F);
@@ -111,7 +156,19 @@ public final class SkadiTargetEffects {
          if (!live) clear();
          return;
       }
-      try (Immediate immediate = new Immediate(frame, false)) {
+      if (TargetFieldRenderer.supports(mode)) {
+         shapes.update(live, ringSpeed, 0.42F, 0.32F);
+         Vec3 center = lastTargetPos.add(0, lastTarget.getBbHeight() * 0.5, 0);
+         Vec3 offset = center.subtract(aM_.gameRenderer.mainCamera().position());
+         Matrix4f model = new Matrix4f(frame.getPoseStack().last().pose())
+            .translate((float) offset.x, (float) offset.y, (float) offset.z);
+         fields.draw(mode, frame.getProjectionMatrix(), model, center, !throughWalls, throughTarget,
+            color, second, shapes.time(), shapes.env(), hurtPulse(lastTarget), hurtColor,
+            lastTarget.getBbHeight(), lastTarget.getBbWidth(), effectSize,
+            effectOpacity * (float) alpha.getValue(), glowPower);
+         return;
+      }
+      try (Immediate immediate = new Immediate(frame, throughWalls)) {
          if (mode.startsWith("Картинка ")) {
             renderImage(frame, immediate, lastTarget, Integer.parseInt(mode.substring(9)), imageSize);
          }
@@ -127,6 +184,45 @@ public final class SkadiTargetEffects {
             case "Циркуль" -> drawCompass3D(frame, immediate, lastTarget);
             case "Кольцо" -> renderRing(frame.getPoseStack(), immediate, lastTarget, renderPartialTicks);
             case "Торус" -> renderTorusRing(frame, lastTarget);
+            case "Небула" -> {
+               shapes.update(live, ringSpeed, 0.75F, 0.45F);
+               renderNebulaField(frame, lastTarget, throughWalls, color, second);
+               shapes.drawNebulaMotes(frame, immediate, lastTarget, lastTargetPos, color, second,
+                  getHurtPC(lastTarget), occluder);
+            }
+            case "Соты" -> {
+               shapes.update(live, ringSpeed, 0.55F, 0.32F);
+               shapes.drawHoneycomb(frame, immediate, lastTarget, lastTargetPos, color, second,
+                  getHurtPC(lastTarget), occluder);
+            }
+            case "Вихрь" -> {
+               shapes.update(live, ringSpeed, 0.70F, 0.38F);
+               shapes.drawVortex(frame, immediate, lastTarget, lastTargetPos, color, second,
+                  getHurtPC(lastTarget), occluder);
+            }
+            case "Ртуть" -> {
+               shapes.update(live, ringSpeed, 0.60F, 0.42F);
+               renderMercuryDrops(frame, lastTarget, throughWalls, color, second, effectSize, effectOpacity, glowPower);
+            }
+            case "Призма" -> {
+               shapes.update(live, ringSpeed, 0.52F, 0.44F);
+               renderPrismShell(frame, lastTarget, throughWalls, color, second);
+            }
+            case "Жидкое стекло" -> {
+               shapes.update(live, ringSpeed, 0.50F, 0.42F);
+               renderShell(frame, lastTarget, throughWalls, color, second,
+                  SkadiShellRenderer.LIQUID_GLASS, 5, 1.35F, 0.42F, 0.26F, 0.0F);
+            }
+            case "Плазма" -> {
+               shapes.update(live, ringSpeed, 0.55F, 0.45F);
+               renderShell(frame, lastTarget, throughWalls, color, second,
+                  SkadiShellRenderer.PLASMA, 6, 1.45F, 0.34F, 0.30F, 0.0F);
+            }
+            case SkadiGlowShapes.MODE_SHARDS -> {
+               glow.update(live, ringSpeed, hurtPulse(lastTarget));
+               glow.draw(frame, lastTarget, lastTargetPos, mode, color, second, getHurtPC(lastTarget),
+                  effectSize, effectOpacity, glowPower, throughWalls, occluder);
+            }
          }
          immediate.draw();
       }
@@ -569,6 +665,121 @@ public final class SkadiTargetEffects {
       this.renderTorusGlow(event, target, renderPos, outerRad, innerRad, ringY, alphaPC);
    }
 
+   /**
+    * «Небула»: три спиральных рукава из авроровых облаков (шейдер взят с HUD Nebula) — оболочка выбрасывается
+    * шейдером всюду, кроме рукавов, так что эффект не сплошной. Появление — рукава наматываются от ног к голове
+    * плюс упругий рост; исчезновение — эрозия облаков по шуму с горящей кромкой.
+    */
+   private void renderNebulaField(RenderFrame frame, LivingEntity target, boolean throughWalls, int colorA, int colorB) {
+      float appear = shapes.env();
+      if (appear <= 0.002F) return;
+      Vec3 cameraPos = aM_.gameRenderer.mainCamera().position();
+      float bodyHeight = target.getBbHeight();
+      float radiusXZ = Math.max(0.45F, target.getBbWidth() * 0.98F);
+      float radiusY = Math.max(0.60F, bodyHeight * 0.64F);
+      boolean fading = shapes.fading();
+      float grow = fading
+         ? 1.0F + (1.0F - appear) * 0.22F
+         : 0.35F + 0.65F * (float) Easings.ELASTIC_OUT.ease(Math.min(1.0F, appear * 1.12F));
+
+      PoseStack matrices = frame.getPoseStack();
+      matrices.pushPose();
+      matrices.translate(lastTargetPos.x - cameraPos.x, lastTargetPos.y - cameraPos.y + bodyHeight * 0.5F,
+         lastTargetPos.z - cameraPos.z);
+      matrices.scale(radiusXZ * grow, radiusY * grow, radiusXZ * grow);
+      Matrix4f modelView = new Matrix4f(matrices.last().pose());
+      matrices.popPose();
+
+      occluder.space(0.0F, 0.0F, 0.0F);
+      NebulaFieldRenderer.getInstance().render(frame.getProjectionMatrix(), modelView, !throughWalls, colorA, colorB,
+         Math.min(1.0F, (float) alpha.getValue()), appear, getHurtPC(target), fading ? -1.0F : 1.0F, shapes.time(),
+         0.0F, occluder);
+   }
+
+   /**
+    * «Ртуть»: рой глянцевых капель жидкого металла на орбите вокруг цели. Капли собираются извне с отдачей по
+    * одной, а при потере цели растягиваются и стрелой улетают наружу.
+    */
+   private void renderMercuryDrops(RenderFrame frame, LivingEntity target, boolean throughWalls, int colorA, int colorB, float scale, float opacity, float glow) {
+      float appear = shapes.env();
+      if (appear <= 0.002F) return;
+      Vec3 cameraPos = aM_.gameRenderer.mainCamera().position();
+      float bodyHeight = target.getBbHeight();
+      float orbit = Math.max(0.58F, target.getBbWidth() * 1.30F);
+
+      PoseStack matrices = frame.getPoseStack();
+      matrices.pushPose();
+      matrices.translate(lastTargetPos.x - cameraPos.x, lastTargetPos.y - cameraPos.y + bodyHeight * 0.55F,
+         lastTargetPos.z - cameraPos.z);
+      Matrix4f modelView = new Matrix4f(matrices.last().pose());
+      matrices.popPose();
+
+      occluder.space(0.0F, bodyHeight * -0.05F, 0.0F);
+      MercuryDropsRenderer.getInstance().render(frame.getProjectionMatrix(), modelView, !throughWalls, colorA, colorB,
+         opacity * Math.min(1.0F, (float) alpha.getValue()), appear, hurtPulse(target), shapes.fading(), shapes.time(),
+         orbit, bodyHeight, occluder, scale, glow, hurtColor);
+   }
+
+
+   /**
+    * «Призма»: кристаллическая клетка из плоских граней. Каждая грань живёт сама по себе: сборка идёт
+    * снизу вверх, разбор — сверху вниз, а шейдер даёт иризацию и светящиеся рёбра.
+    */
+   private void renderPrismShell(RenderFrame frame, LivingEntity target, boolean throughWalls, int colorA, int colorB) {
+      float appear = shapes.env();
+      if (appear <= 0.002F) return;
+      Vec3 cameraPos = aM_.gameRenderer.mainCamera().position();
+      float bodyHeight = target.getBbHeight();
+      float radiusXZ = Math.max(0.46F, target.getBbWidth() * 0.92F);
+      float radiusY = Math.max(0.62F, bodyHeight * 0.60F);
+      boolean fading = shapes.fading();
+
+      PoseStack matrices = frame.getPoseStack();
+      matrices.pushPose();
+      matrices.translate(lastTargetPos.x - cameraPos.x, lastTargetPos.y - cameraPos.y + bodyHeight * 0.5F,
+         lastTargetPos.z - cameraPos.z);
+      // The cage turns slowly; the facets do the rest of the animation themselves in the vertex shader.
+      matrices.mulPose(Axis.YP.rotationDegrees(shapes.time() * 11.0F));
+      matrices.scale(radiusXZ, radiusY, radiusXZ);
+      Matrix4f modelView = new Matrix4f(matrices.last().pose());
+      matrices.popPose();
+
+      occluder.space(0.0F, 0.0F, 0.0F);
+      PrismShellRenderer.getInstance().render(frame.getProjectionMatrix(), modelView, !throughWalls, colorA, colorB,
+         Math.min(1.0F, (float) alpha.getValue()), appear, getHurtPC(target), fading ? -1.0F : 1.0F, shapes.time(),
+         occluder);
+   }
+
+   /**
+    * The swarm modes, each with its own shader: «Жидкое стекло» refracts the frame through orbiting drops,
+    * «Плазма» ray-marches each orb and only burns at its silhouette. The
+    * bodies orbit outside the hitbox, so the target itself is never covered.
+    */
+   private void renderShell(RenderFrame frame, LivingEntity target, boolean throughWalls, int colorA, int colorB,
+                            SkadiShellRenderer.Shell shell, int bodies, float orbitMul, float bodyMul,
+                            float spreadMul, float extra) {
+      float appear = shapes.env();
+      if (appear <= 0.002F) return;
+      Vec3 cameraPos = aM_.gameRenderer.mainCamera().position();
+      float bodyHeight = target.getBbHeight();
+      float width = Math.max(0.3F, target.getBbWidth());
+
+      // No scale on the matrix: every body carries its own radius, which is what lets the shaders treat a body's own
+      // space as this one, only scaled and shifted.
+      PoseStack matrices = frame.getPoseStack();
+      matrices.pushPose();
+      matrices.translate(lastTargetPos.x - cameraPos.x, lastTargetPos.y - cameraPos.y + bodyHeight * 0.5F,
+         lastTargetPos.z - cameraPos.z);
+      shellMatrix.set(matrices.last().pose());
+      matrices.popPose();
+
+      occluder.space(0.0F, 0.0F, 0.0F);
+      SkadiShellRenderer.getInstance().render(shell, frame.getProjectionMatrix(), shellMatrix, !throughWalls,
+         colorA, colorB, Math.min(1.0F, (float) alpha.getValue()), appear, shapes.fading(), getHurtPC(target),
+         shapes.spin(hurtPulse(target), this.ringSpeed), shapes.time(), extra,
+         bodies, width * orbitMul, width * bodyMul, bodyHeight * spreadMul, occluder);
+   }
+
    /** Аддитивное bloom-свечение вокруг тора — кольцо мягких билбордов, цвет темы. */
    private void renderTorusGlow(RenderFrame event, LivingEntity target, Vec3 renderPos,
                                 float outerRad, float innerRad, float ringY, float alphaPC) {
@@ -680,13 +891,18 @@ public final class SkadiTargetEffects {
    }
 
    private float getHurtPC(LivingEntity target) {
-      if (hurtColor && target != null) {
-         float partialTicks = this.renderPartialTicks;
-         float hurtTicks = Mth.clamp(target.hurtTime - partialTicks, 0.0F, 10.0F);
-         float progress = hurtTicks / 10.0F;
-         return progress * progress * (3.0F - 2.0F * progress);
-      }
-      return 0.0F;
+      return this.hurtColor ? this.hurtPulse(target) : 0.0F;
+   }
+
+   /**
+    * The hit itself, 0..1, whether or not the red tint is switched on: an effect's reaction to a hit is movement, and
+    * that should not be tied to a colour setting.
+    */
+   private float hurtPulse(LivingEntity target) {
+      if (target == null) return 0.0F;
+      float hurtTicks = Mth.clamp(target.hurtTime - this.renderPartialTicks, 0.0F, 10.0F);
+      float progress = hurtTicks / 10.0F;
+      return progress * progress * (3.0F - 2.0F * progress);
    }
 
    private void drawBillboard(VertexConsumer buffer, PoseStack matrices, Vec3 cameraPos,

@@ -1,5 +1,6 @@
 package dev.dimasik.client.system.world;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import dev.dimasik.client.system.core.MinecraftContext;
 import dev.dimasik.client.system.visual.AmbienceComponent;
 import dev.dimasik.client.system.visual.AmbienceUtils2;
@@ -62,7 +63,7 @@ public final class WorldComponent3 implements MinecraftContext {
             .putVec4(0.0F, 0.0F, 0.0F, 0.0F)
             .putVec4(var11, var12, 0.0F, 0.0F)
             .get();
-         GpuBuffer var15 = RenderSystem.getDevice().createBuffer(() -> f_2062, 128, var14);
+         VisualUpload var15 = VisualUpload.upload(() -> f_2062, 128, var14);
 
          try {
             RenderPass var16 = var1.createRenderPass(() -> f_2061, var2.getColorTextureView(), Optional.empty());
@@ -70,7 +71,7 @@ public final class WorldComponent3 implements MinecraftContext {
             try {
                var16.setPipeline(this.f_2051);
                var16.bindTexture(f_2058, this.f_2052.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-               var16.setUniform(f_2059, var15);
+               var16.setUniform(f_2059, var15.buffer());
                var16.draw(3, 1, 0, 0);
             } catch (Throwable var22) {
                if (var16 != null) {

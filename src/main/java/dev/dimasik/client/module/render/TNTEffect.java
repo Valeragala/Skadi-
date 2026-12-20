@@ -1,5 +1,6 @@
 package dev.dimasik.client.module.render;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
@@ -229,10 +230,10 @@ public final class TNTEffect extends Module {
                   .putMat4f(var4)
                   .putVec4(var1.width, var1.height, var3.m00(), var3.m11())
                   .get();
-               GpuBuffer var18 = RenderSystem.getDevice().createBuffer(() -> f_13383, 32, var35.vertexBuffer());
+               VisualUpload var18 = VisualUpload.upload(() -> f_13383, 32, var35.vertexBuffer());
 
                try {
-                  GpuBuffer var19 = RenderSystem.getDevice().createBuffer(() -> f_13382, 128, var17);
+                  VisualUpload var19 = VisualUpload.upload(() -> f_13382, 128, var17);
 
                   try {
                      RenderPass var20 = var6.createRenderPass(
@@ -242,7 +243,7 @@ public final class TNTEffect extends Module {
                      try {
                         var20.setPipeline(this.f_13319);
                         var20.bindTexture(f_13367, var5.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-                        var20.setUniform(f_13368, var19);
+                        var20.setUniform(f_13368, var19.buffer());
                         var20.setVertexBuffer(0, var18.slice());
                         var20.setIndexBuffer(var16, var15.type());
                         var20.drawIndexed(var38.indexCount(), 1, 0, 0, 0);

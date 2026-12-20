@@ -11,7 +11,8 @@ import java.util.function.Consumer;
 
 /** Optional offline Python training. Runtime inference remains in NeuroGRU, without a Python server. */
 public final class NeuroPythonTrainer {
-    private static final List<String> RESOURCES = List.of("train.py", "requirements.txt", "setup.ps1");
+    private static final List<String> RESOURCES = List.of("train.py", "train_new.py", "criteria.py",
+            "train_new3.py", "criteria3.py", "requirements.txt", "setup.ps1");
     private NeuroPythonTrainer() {}
 
     public static Path prepare(Path directory) throws IOException {
@@ -33,8 +34,14 @@ public final class NeuroPythonTrainer {
     private static Path executable(Path runtime) {
         String configured = System.getProperty("skadi.neurov2.python");
         if (configured != null && !configured.isBlank()) return Path.of(configured).toAbsolutePath();
-        return runtime.resolve(System.getProperty("os.name", "").startsWith("Windows")
-            ? ".venv/Scripts/python.exe" : ".venv/bin/python");
+        String relative = System.getProperty("os.name", "").startsWith("Windows") ? ".venv/Scripts/python.exe" : ".venv/bin/python";
+        Path local = runtime.resolve(relative);
+        // Both versions can reuse PyTorch without mixing their jobs or weights.
+        if (!Files.isRegularFile(local) && List.of("new", "new3").contains(runtime.getParent().getFileName().toString())) {
+            Path shared = runtime.getParent().getParent().resolve("python").resolve(relative);
+            if (Files.isRegularFile(shared)) return shared;
+        }
+        return local;
     }
 
     public static Path pythonExecutable(Path runtime) { return executable(runtime); }
@@ -59,11 +66,13 @@ public final class NeuroPythonTrainer {
             double[] state = new double[hidden];
             for (int tick = 0; tick < ticks; tick++) {
                 if (in.readBoolean()) Arrays.fill(state, 0);
-                float[] input = new float[NeuroData.INPUTS];
+                float[] input = new float[model.network().inputs()];
                 for (int i = 0; i < input.length; i++) input[i] = in.readFloat();
                 double[] actual = model.network().forward(input, state);
                 for (double value : actual) maxError = Math.max(maxError, Math.abs(value - in.readDouble()));
                 for (double value : state) maxError = Math.max(maxError, Math.abs(value - in.readDouble()));
+                if (model.timing() != null)
+                    maxError = Math.max(maxError, Math.abs(model.timing().score(state, input, tick) - in.readDouble()));
             }
             for (double input : new double[] {-10.0, -4.0, -0.5, 0.0, 2.0})
                 maxError = Math.max(maxError, Math.abs(NeuroGRU.sigma(input) - in.readDouble()));
@@ -75,6 +84,19 @@ public final class NeuroPythonTrainer {
     }
 
     public static NeuroData.Model train(Path directory, Path samples, Consumer<String> progress) throws IOException {
+        return run(directory, samples, progress, false);
+    }
+
+    public static void validateRecording(Path directory, Path samples, Consumer<String> progress) throws IOException {
+        run(directory, samples, progress, true);
+    }
+
+    private static NeuroData.Model run(Path directory, Path samples, Consumer<String> progress, boolean validateOnly) throws IOException {
+        return run(directory, samples, progress, validateOnly, NeuroV2Mode.OLD, 0.15);
+    }
+
+    static NeuroData.Model run(Path directory, Path samples, Consumer<String> progress, boolean validateOnly, NeuroV2Mode mode, double quantum) throws IOException {
+        boolean newCriteria = mode.usesCriteria();
         Path runtime = prepare(directory);
         Path python = executable(runtime);
         Path job = Files.createTempDirectory(directory.toAbsolutePath(), "python-job-");
@@ -93,7 +115,7 @@ public final class NeuroPythonTrainer {
                     throw new IOException("Не удалось подготовить Python/PyTorch; лог: " + setupLog);
                 process = null;
             }
-            ProcessBuilder builder = new ProcessBuilder(python.toString(), "-u", runtime.resolve("train.py").toString(),
+            ProcessBuilder builder = new ProcessBuilder(python.toString(), "-u", runtime.resolve(mode.trainer).toString(),
                 "--samples", samples.toAbsolutePath().toString(), "--output", candidate.toString(),
                 "--report", job.resolve("report.json").toString(),
                 "--probe", job.resolve("compatibility.probe").toString(),
@@ -101,7 +123,9 @@ public final class NeuroPythonTrainer {
                 "--threads", System.getProperty("skadi.neurov2.threads", "4"),
                 "--device", System.getProperty("skadi.neurov2.device", "cpu"),
                 "--inputs", Integer.toString(NeuroData.INPUTS),
-                "--min-samples", Integer.toString(NeuroData.MIN_SAMPLES));
+                "--min-samples", Integer.toString(newCriteria ? 256 : NeuroData.MIN_SAMPLES));
+            if (newCriteria) { builder.command().add("--quantum"); builder.command().add(Double.toString(quantum)); }
+            if (validateOnly) builder.command().add("--validate-only");
             builder.directory(runtime.toFile());
             builder.environment().put("PYTHONIOENCODING", "utf-8");
             builder.redirectErrorStream(true).redirectOutput(log.toFile());
@@ -127,10 +151,18 @@ public final class NeuroPythonTrainer {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
             if (process.exitValue() != 0)
                 throw new IOException("Python завершился с ошибкой. " + last + " | Лог: " + log);
+            if (validateOnly) return null;
             // The active profile is published by NeuroTraining only after this native validation succeeds.
             NeuroData.Model model = NeuroData.loadModel(candidate);
             double probeError = verifyProbe(model, job.resolve("compatibility.probe"));
             progress.accept("Probe Python/Java OK: max error=" + probeError + " (limit 1e-9)");
+            if (newCriteria) {
+                Path temporary = Files.createTempFile(directory, "new-report-", ".tmp");
+                try {
+                    Files.copy(job.resolve("report.json"), temporary, StandardCopyOption.REPLACE_EXISTING);
+                    NeuroData.replace(temporary, directory.resolve("last-new-report.json"));
+                } finally { Files.deleteIfExists(temporary); }
+            }
             return model;
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();

@@ -32,13 +32,7 @@ public final class MinecraftStartupUtils {
             return null;
          }
 
-         BlockHitResult var9 = var4x.clipWithInteractionOverride(var4, var6, var5x, var8, var6x);
-         if (var9 == null) {
-            return null;
-         }
-
-         System.out.println("" + var9.getBlockPos() + var9.getDirection() + var9.getLocation() + var9.isInside());
-         return var9;
+         return var4x.clipWithInteractionOverride(var4, var6, var5x, var8, var6x);
       }, var2 -> BlockHitResult.miss(var6, Direction.getApproximateNearest(-var5.x, -var5.y, -var5.z), BlockPos.containing(var6)));
    }
 

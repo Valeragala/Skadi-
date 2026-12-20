@@ -53,7 +53,7 @@ public final class Screen_1 extends Screen implements MinecraftContext {
    private static final float SERVER_Y = 910.0F;
    private static final float SERVER_WIDTH = 368.0F;
    private static final float SERVER_HEIGHT = 100.0F;
-   private static final int STYLE_COUNT = 3;
+   private static final int STYLE_COUNT = 4;
    // style switcher: only a small tab peeks out at the right edge, hover slides the whole plate out
    private static final float SWITCH_TAB = 44.0F;
    private static final float SWITCH_PEEK = 14.0F;
@@ -79,8 +79,17 @@ public final class Screen_1 extends Screen implements MinecraftContext {
    private static final float STAR_BUTTON_SPACING = STAR_BUTTON_HEIGHT + 10.0F;
    private static final float STAR_BUTTON_GAP = 10.0F;
    private static final float STAR_LABEL_SIZE = 15.0F;
-   private static final float STAR_PANEL_HEIGHT = STAR_BUTTON_Y + 3.0F * STAR_BUTTON_SPACING + STAR_BUTTON_HEIGHT + STAR_PANEL_PADDING - STAR_PANEL_Y;
-   private static final String[] STAR_BUTTONS = {"Singleplayer", "Multiplayer", "Accounts", "Options", "Exit"};
+   private static final float STAR_PANEL_HEIGHT = STAR_BUTTON_Y + 4.0F * STAR_BUTTON_SPACING + STAR_BUTTON_HEIGHT + STAR_PANEL_PADDING - STAR_PANEL_Y;
+   private static final String[] STAR_BUTTONS = {"Singleplayer", "Multiplayer", "Accounts", "Changelog", "Options", "Exit"};
+   // style 4 (ascii menu): a terminal window under the materialising word-mark
+   private static final float ASCII_PANEL_WIDTH = 460.0F;
+   private static final float ASCII_PANEL_X = 960.0F - ASCII_PANEL_WIDTH / 2.0F;
+   private static final float ASCII_PANEL_Y = 452.0F;
+   private static final float ASCII_TITLE_H = 36.0F;
+   private static final float ASCII_PAD = 16.0F;
+   private static final float ASCII_ROW_H = 46.0F;
+   private static final float ASCII_BODY_Y = ASCII_PANEL_Y + ASCII_TITLE_H + 14.0F;
+   private static final float ASCII_PANEL_HEIGHT = ASCII_TITLE_H + 14.0F + STAR_BUTTONS.length * ASCII_ROW_H + 14.0F;
    private static final String f_7 = "Keep it simple,";
    private static final String f_8 = "Make it yours.";
    private static final long f_9 = 320L;
@@ -119,6 +128,10 @@ public final class Screen_1 extends Screen implements MinecraftContext {
    private float winterOpacity = this.winterTransition;
    private float starTransition = this.backgroundPreference.style == 3 ? 1.0F : 0.0F;
    private float starOpacity = this.starTransition;
+   private float asciiTransition = this.backgroundPreference.style == 4 ? 1.0F : 0.0F;
+   private float asciiOpacity = this.asciiTransition;
+   private final float[] asciiHover = new float[STAR_BUTTONS.length];
+   private final AsciiMenuBackground asciiBackground = AsciiMenuBackground.INSTANCE;
    private float switchPosition = this.backgroundPreference.style - 1;
    private float textAlpha = 1.0F;
    private float switchReveal;
@@ -235,6 +248,8 @@ public final class Screen_1 extends Screen implements MinecraftContext {
    private static final String f_143 = "h";
    private static final String f_144 = "Settings";
    private static final String f_145 = "i";
+   private static final String f_164 = "Changelog";
+   private static final String f_165 = "l";
    private static final String f_146 = "replaymod";
    private static final String f_147 = "Replays";
    private static final String f_148 = "e";
@@ -383,7 +398,8 @@ public final class Screen_1 extends Screen implements MinecraftContext {
       float switchX = this.backgroundSwitchX();
       this.updateWinter(viewLeft, viewTop, viewWidth, viewHeight, switchX, switchY, var5);
       this.updateStar();
-      if (this.starOpacity < 1.0F) {
+      this.updateAscii();
+      if (this.starOpacity < 1.0F && this.asciiOpacity < 1.0F) {
          this.renderBackground(screenWidth, screenHeight);
       }
       if (this.minecraft.gui.overlay() == null) {
@@ -393,8 +409,12 @@ public final class Screen_1 extends Screen implements MinecraftContext {
       if (this.winterSnow != null) {
          this.winterSnow.render(false, this.winterOpacity);
       }
+      if (this.asciiOpacity > 0.0F) {
+         float reveal = power3Out(clamp((float)elapsedMs(this.f_40) / 1400.0F, 0.0F, 1.0F));
+         this.asciiBackground.render(screenWidth, screenHeight, ThemeEditor.m_3820(ThemeColorRole.MAIN), this.asciiOpacity, reveal);
+      }
       AimbotComponent5.m_4814(this.layoutMatrix());
-      float classicAlpha = 1.0F - this.starOpacity;
+      float classicAlpha = 1.0F - Math.max(this.starOpacity, this.asciiOpacity);
       if (classicAlpha > 0.0F) {
          this.textAlpha = classicAlpha;
          AimbotComponent5.m_4864(255.0F * classicAlpha);
@@ -406,6 +426,9 @@ public final class Screen_1 extends Screen implements MinecraftContext {
       }
       if (this.starOpacity > 0.0F) {
          this.renderStarMenu(var5.x, var5.y);
+      }
+      if (this.asciiOpacity > 0.0F) {
+         this.renderAsciiMenu(var5.x, var5.y);
       }
       this.renderBackgroundSwitch(switchX, switchY, var5.x, var5.y);
       if (this.winterSnow != null) {
@@ -437,6 +460,105 @@ public final class Screen_1 extends Screen implements MinecraftContext {
       return BackgroundPreference.INSTANCE.style == 3;
    }
 
+   /** The main menu style in use: 1 = cave, 2 = winter, 3 = star, 4 = ascii. */
+   public static int menuStyle() {
+      return BackgroundPreference.INSTANCE.style;
+   }
+
+   /** True when main menu style 4 (ascii menu) is selected; the loading screen follows it. */
+   public static boolean isAsciiStyle() {
+      return BackgroundPreference.INSTANCE.style == 4;
+   }
+
+   private void updateAscii() {
+      float direction = this.backgroundPreference.style == 4 ? 1.0F : -1.0F;
+      this.asciiTransition = clamp(this.asciiTransition + direction * this.frameSeconds / 0.48F, 0.0F, 1.0F);
+      this.asciiOpacity = this.asciiTransition * this.asciiTransition * (3.0F - 2.0F * this.asciiTransition);
+   }
+
+   private void renderAsciiMenu(float mouseX, float mouseY) {
+      float appear = power3Out(clamp((float)elapsedMs(this.f_40) / 450.0F, 0.0F, 1.0F));
+      float alpha = this.asciiOpacity * appear;
+      if (alpha <= 0.0F) {
+         return;
+      }
+      float lift = 16.0F * (1.0F - appear);
+      float x = ASCII_PANEL_X;
+      float y = ASCII_PANEL_Y + lift;
+      float w = ASCII_PANEL_WIDTH;
+      float h = ASCII_PANEL_HEIGHT;
+      int accent = ThemeEditor.m_3820(ThemeColorRole.MAIN);
+      ScreenComponent5 font = ArmorDurabilityUtils.m_9589();
+
+      // terminal window: drop shadow, near-black body, faint accent-tinted border
+      AimbotComponent5.m_4859(x, y + 8.0F, w, h, 30.0F, applyOpacity(0xC0000000, alpha));
+      AimbotComponent5.m_4817(x, y, w, h, 12.0F, applyOpacity(0xF2080A0F, alpha));
+      AimbotComponent5.m_4854(x, y, w, h, 1.0F, 12.0F, applyOpacity(mixColor(0x33FFFFFF, accent, 0.5F), alpha));
+
+      // title bar with the classic three dots and a shell prompt
+      AimbotComponent5.m_4817(x, y, w, ASCII_TITLE_H, 12.0F, applyOpacity(0xFF0D1017, alpha));
+      AimbotComponent5.m_4817(x, y + ASCII_TITLE_H - 1.0F, w, 1.0F, 0.0F, applyOpacity(0x1AFFFFFF, alpha));
+      float dotY = y + ASCII_TITLE_H * 0.5F;
+      int[] dots = {0xFFE5484D, 0xFFF2B03C, 0xFF43C06A};
+      for (int i = 0; i < 3; i++) {
+         AimbotComponent5.m_4817(x + 16.0F + i * 18.0F - 5.0F, dotY - 5.0F, 10.0F, 10.0F, 5.0F, applyOpacity(dots[i], alpha));
+      }
+      AimbotComponent5.m_4857(font, "skadi@recode: ~/menu", x + 76.0F, AimbotComponent5.m_4839(font, dotY, 13.0F), 13.0F,
+         applyOpacity(0xFF8A93A3, alpha), 0.0F, 0.5F, 1.0F);
+
+      boolean blink = elapsedMs(this.f_40) / 500L % 2L == 0L;
+      for (int i = 0; i < STAR_BUTTONS.length; i++) {
+         float bx = x + ASCII_PAD;
+         float by = ASCII_BODY_Y + lift + i * ASCII_ROW_H;
+         float bw = w - 2.0F * ASCII_PAD;
+         float bh = ASCII_ROW_H - 6.0F;
+         boolean hover = this.backgroundPreference.style == 4 && contains(mouseX, mouseY, bx, by, bw, bh);
+         this.asciiHover[i] += ((hover ? 1.0F : 0.0F) - this.asciiHover[i]) * (1.0F - (float)Math.pow(f_79, this.f_42));
+         float hv = clamp(this.asciiHover[i], 0.0F, 1.0F);
+         boolean exit = i == STAR_BUTTONS.length - 1;
+         int rowAccent = exit ? 0xFFE5484D : accent;
+
+         if (hv > 0.01F) {
+            AimbotComponent5.m_4817(bx, by, bw, bh, 8.0F, applyOpacity(mixColor(0x00000000, rowAccent, 0.16F * hv), alpha));
+            AimbotComponent5.m_4817(bx, by, 3.0F, bh, 1.5F, applyOpacity(rowAccent, alpha * hv));
+            AimbotComponent5.m_4854(bx, by, bw, bh, 1.0F, 8.0F, applyOpacity(mixColor(0x00FFFFFF, rowAccent, 0.5F * hv), alpha));
+         }
+         float textCenterY = by + bh * 0.5F;
+         float size = 17.0F;
+         String prefix = hv > 0.5F ? "> " : "$ ";
+         int prefixColor = mixColor(applyOpacity(rowAccent, 0.7F), rowAccent, hv);
+         AimbotComponent5.m_4857(font, prefix, bx + 16.0F, AimbotComponent5.m_4839(font, textCenterY, size), size,
+            applyOpacity(prefixColor, alpha), 0.0F, 0.5F, 1.0F);
+         String label = STAR_BUTTONS[i].toLowerCase();
+         float labelX = bx + 16.0F + this.textWidth(font, prefix, size);
+         int labelColor = mixColor(exit ? 0xFFE98C8E : 0xFFB4BCC8, 0xFFFFFFFF, hv);
+         AimbotComponent5.m_4857(font, label, labelX, AimbotComponent5.m_4839(font, textCenterY, size), size,
+            applyOpacity(labelColor, alpha), 0.0F, 0.5F, 1.0F);
+         if (hv > 0.5F && blink) {
+            float cx = labelX + this.textWidth(font, label, size) + 4.0F;
+            AimbotComponent5.m_4817(cx, textCenterY - size * 0.45F, size * 0.5F, size * 0.9F, 0.0F, applyOpacity(rowAccent, alpha));
+         }
+      }
+   }
+
+   private boolean clickAsciiMenu(float mouseX, float mouseY) {
+      for (int i = 0; i < STAR_BUTTONS.length; i++) {
+         float by = ASCII_BODY_Y + i * ASCII_ROW_H;
+         if (contains(mouseX, mouseY, ASCII_PANEL_X + ASCII_PAD, by, ASCII_PANEL_WIDTH - 2.0F * ASCII_PAD, ASCII_ROW_H - 6.0F)) {
+            switch (i) {
+               case 0 -> this.minecraft.gui.setScreen(new SelectWorldScreen(this));
+               case 1 -> this.minecraft.gui.setScreen(new JoinMultiplayerScreen(this));
+               case 2 -> this.minecraft.gui.setScreen(new Screen_2(this));
+               case 3 -> this.minecraft.gui.setScreen(new ChangelogScreen(this));
+               case 4 -> this.minecraft.gui.setScreen(new OptionsScreen(this, this.minecraft.options, this.minecraft.level != null));
+               default -> this.minecraft.stop();
+            }
+            return true;
+         }
+      }
+      return false;
+   }
+
    private void updateStar() {
       float direction = this.backgroundPreference.style == 3 ? 1.0F : -1.0F;
       this.starTransition = clamp(this.starTransition + direction * this.frameSeconds / 0.48F, 0.0F, 1.0F);
@@ -448,19 +570,21 @@ public final class Screen_1 extends Screen implements MinecraftContext {
       }
    }
 
+   private static final int STAR_SPLIT_ROW = STAR_BUTTONS.length - 2;
+
    private static float starButtonX(int index) {
-      if (index < 3) {
+      if (index < STAR_SPLIT_ROW) {
          return STAR_BUTTON_X;
       }
-      return index == 3 ? STAR_BUTTON_X : STAR_BUTTON_X + (STAR_BUTTON_WIDTH + STAR_BUTTON_GAP) / 2.0F;
+      return index == STAR_SPLIT_ROW ? STAR_BUTTON_X : STAR_BUTTON_X + (STAR_BUTTON_WIDTH + STAR_BUTTON_GAP) / 2.0F;
    }
 
    private static float starButtonY(int index) {
-      return STAR_BUTTON_Y + Math.min(index, 3) * STAR_BUTTON_SPACING;
+      return STAR_BUTTON_Y + Math.min(index, STAR_SPLIT_ROW) * STAR_BUTTON_SPACING;
    }
 
    private static float starButtonWidth(int index) {
-      return index < 3 ? STAR_BUTTON_WIDTH : (STAR_BUTTON_WIDTH - STAR_BUTTON_GAP) / 2.0F;
+      return index < STAR_SPLIT_ROW ? STAR_BUTTON_WIDTH : (STAR_BUTTON_WIDTH - STAR_BUTTON_GAP) / 2.0F;
    }
 
    /** Animated theme gradient corner, like Excellent's getClientColor(offset). */
@@ -567,7 +691,8 @@ public final class Screen_1 extends Screen implements MinecraftContext {
                case 0 -> this.minecraft.gui.setScreen(new SelectWorldScreen(this));
                case 1 -> this.minecraft.gui.setScreen(new JoinMultiplayerScreen(this));
                case 2 -> this.minecraft.gui.setScreen(new Screen_2(this));
-               case 3 -> this.minecraft.gui.setScreen(new OptionsScreen(this, this.minecraft.options, this.minecraft.level != null));
+               case 3 -> this.minecraft.gui.setScreen(new ChangelogScreen(this));
+               case 4 -> this.minecraft.gui.setScreen(new OptionsScreen(this, this.minecraft.options, this.minecraft.level != null));
                default -> this.minecraft.stop();
             }
             return true;
@@ -615,7 +740,7 @@ public final class Screen_1 extends Screen implements MinecraftContext {
       for (int i = 0; i < 4; i++) {
          float cx = iconX - cell - gap * 0.5F + (i % 2) * (cell + gap);
          float cy = iconY - cell - gap * 0.5F + (i / 2) * (cell + gap);
-         int color = i == active ? accent : (i == 3 ? 0x33FFFFFF : 0x73FFFFFF);
+         int color = i == active ? accent : 0x73FFFFFF;
          AimbotComponent5.m_4817(cx, cy, cell, cell, 2.0F, color);
       }
       AimbotComponent5.m_4817(x + SWITCH_TAB, y + 11.0F, 1.0F, SWITCH_HEIGHT - 22.0F, 0.0F, applyOpacity(0x26FFFFFF, reveal));
@@ -798,7 +923,8 @@ public final class Screen_1 extends Screen implements MinecraftContext {
             new Screen_1.IoOeppae4ozhqmnZ(f_138, f_139, Screen_1.gbZc5sPc3lLLbur4.SINGLEPLAYER),
             new Screen_1.IoOeppae4ozhqmnZ(f_140, f_141, Screen_1.gbZc5sPc3lLLbur4.MULTIPLAYER),
             new Screen_1.IoOeppae4ozhqmnZ(f_142, f_143, Screen_1.gbZc5sPc3lLLbur4.ALT_MANAGER),
-            new Screen_1.IoOeppae4ozhqmnZ(f_144, f_145, Screen_1.gbZc5sPc3lLLbur4.SETTINGS)
+            new Screen_1.IoOeppae4ozhqmnZ(f_144, f_145, Screen_1.gbZc5sPc3lLLbur4.SETTINGS),
+            new Screen_1.IoOeppae4ozhqmnZ(f_164, f_165, Screen_1.gbZc5sPc3lLLbur4.CHANGELOG)
          )
       );
       if (FabricLoader.getInstance().isModLoaded(f_146)) {
@@ -831,6 +957,10 @@ public final class Screen_1 extends Screen implements MinecraftContext {
          return this.clickStarMenu(var3.x, var3.y);
       }
 
+      if (this.backgroundPreference.style == 4) {
+         return this.clickAsciiMenu(var3.x, var3.y);
+      }
+
       if (this.lastServer != null && contains(var3.x, var3.y, SERVER_X, SERVER_Y, SERVER_WIDTH, SERVER_HEIGHT)) {
          ConnectScreen.startConnecting(this, this.minecraft, ServerAddress.parseString(this.lastServer.ip), this.lastServer, false, null);
          return true;
@@ -851,6 +981,9 @@ public final class Screen_1 extends Screen implements MinecraftContext {
                   break;
                case SETTINGS:
                   this.minecraft.gui.setScreen(new OptionsScreen(this, this.minecraft.options, this.minecraft.level != null));
+                  break;
+               case CHANGELOG:
+                  this.minecraft.gui.setScreen(new ChangelogScreen(this));
                   break;
                case REPLAYS:
                   this.openReplayViewer();
@@ -878,7 +1011,7 @@ public final class Screen_1 extends Screen implements MinecraftContext {
 
    private static final class BackgroundPreference extends ConfigStorage {
       private static final BackgroundPreference INSTANCE = new BackgroundPreference();
-      /** 1 = cave, 2 = winter, 3 = star menu (Excellent style). */
+      /** 1 = cave, 2 = winter, 3 = star menu (Excellent style), 4 = ascii menu. */
       private int style = 1;
 
       private BackgroundPreference() {
@@ -929,6 +1062,7 @@ public final class Screen_1 extends Screen implements MinecraftContext {
       MULTIPLAYER,
       ALT_MANAGER,
       SETTINGS,
+      CHANGELOG,
       REPLAYS;
    }
 }

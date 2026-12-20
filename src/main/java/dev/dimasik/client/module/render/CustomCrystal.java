@@ -1,5 +1,6 @@
 package dev.dimasik.client.module.render;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.Std140Builder;
@@ -94,7 +95,7 @@ public final class CustomCrystal extends Module {
       if (this.m_776() && var1 != null && var2 != null && var1.getColorTextureView() != null) {
          Color var3 = new Color(ThemeEditor.m_3820(ThemeColorRole.MAIN), true);
          CommandEncoder var4 = RenderSystem.getDevice().createCommandEncoder();
-         GpuBuffer var5 = null;
+         VisualUpload var5 = null;
 
          try {
             MemoryStack var6 = MemoryStack.stackPush();
@@ -108,13 +109,13 @@ public final class CustomCrystal extends Module {
                   .putVec4(this.f_1178.m_8768(), this.f_1179.m_8768() / f_1224, this.f_1180.m_8768(), 0.0F)
                   .putVec2(var1.width, var1.height)
                   .get();
-               var5 = RenderSystem.getDevice().createBuffer(() -> f_1228, 128, var7);
+               var5 = VisualUpload.upload(() -> f_1228, 128, var7);
                RenderPass var8 = var4.createRenderPass(() -> f_1227, var2.getColorTextureView(), Optional.empty());
 
                try {
                   RenderSystem.bindDefaultUniforms(var8);
                   var8.bindTexture(f_1225, var1.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-                  var8.setUniform(f_1226, var5);
+                  var8.setUniform(f_1226, var5.buffer());
                   var8.setPipeline(this.f_1181);
                   var8.draw(3, 1, 0, 0);
                } catch (Throwable var19) {

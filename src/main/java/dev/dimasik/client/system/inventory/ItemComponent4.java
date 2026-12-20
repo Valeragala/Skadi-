@@ -1,5 +1,6 @@
 package dev.dimasik.client.system.inventory;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import dev.dimasik.client.system.visual.AmbienceComponent;
 import dev.dimasik.client.system.visual.AmbienceUtils;
 import dev.dimasik.client.system.visual.AmbienceUtils2;
@@ -226,7 +227,7 @@ public final class ItemComponent4 {
                   AmbienceUtils.m_2297(var8) / f_16103
                )
                .get();
-            GpuBuffer var12 = RenderSystem.getDevice().createBuffer(() -> f_16111, 128, var11);
+            VisualUpload var12 = VisualUpload.upload(() -> f_16111, 128, var11);
 
             try {
                RenderPass var13 = var9.createRenderPass(() -> f_16110, var1.getColorTextureView(), Optional.empty());
@@ -237,7 +238,7 @@ public final class ItemComponent4 {
                   var13.bindTexture(f_16105, this.f_16093.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
                   var13.bindTexture(f_16106, this.f_16092.getDepthTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
                   var13.bindTexture(f_16107, this.f_16093.getDepthTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-                  var13.setUniform(f_16108, var12);
+                  var13.setUniform(f_16108, var12.buffer());
                   var13.draw(3, 1, 0, 0);
                } catch (Throwable var19) {
                   if (var13 != null) {

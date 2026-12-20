@@ -1,5 +1,6 @@
 package dev.dimasik.client.module.render;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.Std140Builder;
@@ -149,7 +150,7 @@ public final class ImpactNova extends Module {
 
    private void m_5945(RenderTarget var1, RenderTarget var2, List<ImpactNova.jhktxCOXdy0vTtLt> var3) {
       CommandEncoder var4 = RenderSystem.getDevice().createCommandEncoder();
-      GpuBuffer var5 = null;
+      VisualUpload var5 = null;
 
       try {
          MemoryStack var6 = MemoryStack.stackPush();
@@ -182,13 +183,13 @@ public final class ImpactNova extends Module {
             }
 
             ByteBuffer var26 = var8.get();
-            var5 = RenderSystem.getDevice().createBuffer(() -> f_17534, 128, var26);
+            var5 = VisualUpload.upload(() -> f_17534, 128, var26);
             RenderPass var29 = var4.createRenderPass(() -> f_17533, var2.getColorTextureView(), Optional.empty());
 
             try {
                var29.setPipeline(this.f_17478);
                var29.bindTexture(f_17525, var1.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-               var29.setUniform(f_17526, var5);
+               var29.setUniform(f_17526, var5.buffer());
                var29.draw(3, 1, 0, 0);
             } catch (Throwable var21) {
                if (var29 != null) {

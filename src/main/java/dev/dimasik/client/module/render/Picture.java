@@ -1,5 +1,6 @@
 package dev.dimasik.client.module.render;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.IndexType;
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
@@ -211,7 +212,7 @@ public class Picture extends Module implements PictureAccess {
    private void m_9114(BufferBuilder var1, Identifier var2) {
       MeshData var3 = var1.build();
       if (var3 != null) {
-         GpuBuffer var4 = null;
+         VisualUpload var4 = null;
 
          try {
             DrawState var5 = var3.drawState();
@@ -219,7 +220,7 @@ public class Picture extends Module implements PictureAccess {
             AutoStorageIndexBuffer var7 = RenderSystem.getSequentialBuffer(var5.primitiveTopology());
             GpuBuffer var8 = var7.getBuffer(var6);
             IndexType var9 = var7.type();
-            var4 = RenderSystem.getDevice().createBuffer(() -> f_32732, 32, var3.vertexBuffer());
+            var4 = VisualUpload.upload(() -> f_32732, 32, var3.vertexBuffer());
             RenderTarget var10 = f_11537.gameRenderer.mainRenderTarget();
             AbstractTexture var11 = f_11537.getTextureManager().getTexture(var2);
             CommandEncoder var12 = RenderSystem.getDevice().createCommandEncoder();

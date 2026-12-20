@@ -140,6 +140,11 @@ public class FullBright extends Module {
    }
 
    public int m_5870(int var1, BlockPos var2) {
+      // Called for every block while chunks are built.
+      if (this.f_17041 == null || this.f_17042 <= 0) {
+         return var1;
+      }
+
       return this.m_5875(var1, new Vec3(var2.getX() + f_17059, var2.getY() + f_17060, var2.getZ() + f_17061));
    }
 

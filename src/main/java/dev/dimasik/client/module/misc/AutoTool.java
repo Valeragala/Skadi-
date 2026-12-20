@@ -3,10 +3,12 @@ package dev.dimasik.client.module.misc;
 import dev.dimasik.client.module.Category;
 import dev.dimasik.client.module.Module;
 import dev.dimasik.client.setting.impl.MultiChoiceSetting;
+import dev.dimasik.client.setting.impl.SliderSetting;
 import dev.dimasik.client.system.core.ModuleEntry;
 import dev.dimasik.client.system.event.AhEvent2;
 import dev.dimasik.client.system.event.AhEvent3;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
@@ -15,7 +17,10 @@ import net.minecraft.world.phys.HitResult.Type;
 
 public class AutoTool extends Module {
    private final MultiChoiceSetting mode = new MultiChoiceSetting("Режим", new ModuleEntry("Обычный"), new ModuleEntry("Скрытый"));
+   private final SliderSetting holdDelay = new SliderSetting("Задержка зажатия (мс)", 250.0F, 0.0F, 1000.0F).m_828(25.0F);
    private final AhEvent2<AhEvent3> tickListener = this::onTick;
+   private BlockPos holdPos;
+   private long holdStart;
    private int previousSelected = -1;
    private int equippedSlot = -1;
    private int swappedSource = -1;
@@ -25,24 +30,39 @@ public class AutoTool extends Module {
 
    public AutoTool() {
       super("AutoTool", "Автоматически берет в руку лучший инструмент для ломания блока", Category.MISC);
-      this.m_795(mode);
+      this.m_795(mode, holdDelay);
    }
 
    @Override
    public void m_732() {
+      resetHold();
       restore();
    }
 
    private void onTick(AhEvent3 event) {
       if (f_11537.player == null || f_11537.level == null || f_11537.gameMode == null) {
+         resetHold();
          clear();
          return;
       }
       if (owner != null && owner != f_11537.player) clear();
       if (!f_11537.options.keyAttack.isDown() || f_11537.gui.screen() != null
             || !(f_11537.hitResult instanceof BlockHitResult hit) || hit.getType() != Type.BLOCK) {
+         resetHold();
          restore();
          return;
+      }
+
+      // Only count time while the block is actually being mined, so a quick tap or an
+      // instantly broken block never triggers a swap.
+      if (!f_11537.gameMode.isDestroying()) {
+         resetHold();
+         return;
+      }
+      long now = System.currentTimeMillis();
+      if (!hit.getBlockPos().equals(holdPos)) {
+         holdPos = hit.getBlockPos();
+         holdStart = now;
       }
 
       BlockState block = f_11537.level.getBlockState(hit.getBlockPos());
@@ -52,6 +72,7 @@ public class AutoTool extends Module {
          if (best < 0) restore();
          return;
       }
+      if (now - holdStart < (long) holdDelay.m_8768().floatValue()) return;
 
       // A different block may require another tool while the attack key is held.
       if (previousSelected >= 0) {
@@ -119,6 +140,11 @@ public class AutoTool extends Module {
          if (inventory.selected == equippedSlot) inventory.setSelectedSlot(previousSelected);
       }
       clear();
+   }
+
+   private void resetHold() {
+      holdPos = null;
+      holdStart = 0L;
    }
 
    private void clear() {

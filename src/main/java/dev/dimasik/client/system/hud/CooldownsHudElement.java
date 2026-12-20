@@ -8,6 +8,7 @@ import dev.dimasik.client.system.event.AhEvent2;
 import dev.dimasik.client.system.event.AhEvent3;
 import dev.dimasik.client.system.inventory.ArmorDurabilityUtils;
 import dev.dimasik.client.system.inventory.ArrowsUtils2;
+import dev.dimasik.client.system.ui.ScreenComponent5;
 import dev.dimasik.client.system.ui.ThemeColorRole;
 import dev.dimasik.client.system.ui.ThemeEditor;
 import dev.dimasik.client.system.visual.AmbienceUtils;
@@ -110,15 +111,15 @@ public class CooldownsHudElement extends HudElement {
 
    private List<CooldownsHudElement.soSB3ermcddVuI3c> m_7151(boolean includeProgress) {
       var var1 = new ArrayList<CooldownsHudElement.soSB3ermcddVuI3c>();
-      if (f_11537.player == null) {
+      if (BotHud.player() == null) {
          return var1;
       }
 
-      WorldComponent8 var2 = WorldComponent8.m_7233();
+      WorldComponent8 var2 = BotHud.viewingBot() ? null : WorldComponent8.m_7233();
       float var3 = f_11537.getDeltaTracker().getGameTimeDeltaPartialTick(true);
       this.f_23297.clear();
 
-      for (WorldComponent8.Class_17CWr7BjGPqwVJoH var5 : var2.m_7231()) {
+      for (WorldComponent8.Class_17CWr7BjGPqwVJoH var5 : var2 == null ? List.<WorldComponent8.Class_17CWr7BjGPqwVJoH>of() : var2.m_7231()) {
          ItemStack var6 = var5.icon().getDefaultInstance();
          if (this.f_23297.add(var6.getItem())) {
             var1.add(new CooldownsHudElement.soSB3ermcddVuI3c(var5.item().name(), var6, this.m_7154(var5.remaining()),
@@ -126,14 +127,14 @@ public class CooldownsHudElement extends HudElement {
          }
       }
 
-      for (int var8 = 0; var8 < f_11537.player.getInventory().getContainerSize(); var8++) {
-         ItemStack var9 = f_11537.player.getInventory().getItem(var8);
+      for (int var8 = 0; var8 < BotHud.player().getInventory().getContainerSize(); var8++) {
+         ItemStack var9 = BotHud.player().getInventory().getItem(var8);
          if (!var9.isEmpty()) {
             Item var10 = var9.getItem();
-            if (this.f_23297.add(var10) && !var2.m_7230(var10)) {
-               float var7 = WorldUtils5.m_5617(var9, var3);
+            if (this.f_23297.add(var10) && (var2 == null || !var2.m_7230(var10))) {
+               float var7 = WorldUtils5.m_5618(BotHud.player().getCooldowns(), var9, var3);
                if (!(var7 <= 0.0F)) {
-                  float progress = includeProgress ? f_11537.player.getCooldowns().getCooldownPercent(var9, var3) : 0.0F;
+                  float progress = includeProgress ? BotHud.player().getCooldowns().getCooldownPercent(var9, var3) : 0.0F;
                   var1.add(new CooldownsHudElement.soSB3ermcddVuI3c(var10.getDescriptionId(), var9.copy(), this.m_7154(var7), var7, progress));
                }
             }
@@ -151,9 +152,14 @@ public class CooldownsHudElement extends HudElement {
          this.m_4007(0.0F);
       } else {
          boolean amber = this.usesAmber();
-         var var2 = this.m_7151(amber);
+         boolean nebula = this.usesNebula();
+         var var2 = this.m_7151(amber || nebula);
          if (amber) {
             this.renderAmberCooldowns(var2);
+            return;
+         }
+         if (nebula) {
+            this.renderNebulaCooldowns(var2);
             return;
          }
          boolean var3 = f_11537.gui.screen() instanceof ChatScreen || !var2.isEmpty();
@@ -183,7 +189,7 @@ public class CooldownsHudElement extends HudElement {
             try {
                this.drawPanel(var4, var5, this.f_23293.m_9288(), this.f_23294.m_9288(), f_23317, true);
                float var30 = Math.clamp((this.f_23294.m_9288() - f_23318) / f_23319, 0.0F, 1.0F);
-               if (var30 > f_23320) {
+               if (!this.usesVolt() && var30 > f_23320) {
                   int var10 = AmbienceUtils.m_2306(
                      AmbienceUtils.m_2312(
                         this.hudColor(ThemeColorRole.MAIN),
@@ -364,6 +370,59 @@ public class CooldownsHudElement extends HudElement {
          ArrowsUtils2.m_5193(font);
          this.m_4005();
       }
+   }
+
+   private void renderNebulaCooldowns(List<soSB3ermcddVuI3c> cooldowns) {
+      boolean chat = f_11537.gui.screen() instanceof ChatScreen;
+      this.f_23295.m_9283(chat || !cooldowns.isEmpty() ? 1.0F : 0.0F);
+      if (cooldowns.isEmpty() && this.f_23295.m_9288() <= f_23311) {
+         this.m_4012(0.0F);
+         this.m_4007(0.0F);
+         return;
+      }
+      ScreenComponent5 font = ArmorDurabilityUtils.m_9588();
+      ScreenComponent5 icons = ArmorDurabilityUtils.m_9591();
+      float row = 24.0F;
+      int count = cooldowns.size();
+      float width = 150.0F;
+      for (soSB3ermcddVuI3c cooldown : cooldowns) {
+         width = Math.max(width, 30.0F + AimbotComponent5.m_4847(font, cooldown.m_7148().getString(), 13) + 14.0F
+            + NebulaHud.capsuleWidth(font, nebulaTime(cooldown), 10) + 8.0F);
+      }
+      width = Math.min(width, 230.0F);
+      float height = NebulaHud.listHeight(count, row);
+      float x = this.m_3998();
+      float y = this.m_3993();
+      this.m_4012(width);
+      this.m_4007(height);
+      AimbotComponent5.m_4864(255.0F * this.f_23295.m_9288());
+      this.m_4013();
+      ArrowsUtils2.m_5201(font, icons);
+      try {
+         NebulaHud.header(x, y, width, f_23329, f_23332, Integer.toString(count));
+         if (count > 0) {
+            NebulaHud.body(x, NebulaHud.bodyTop(y), width, height - NebulaHud.HEADER - NebulaHud.GAP);
+            for (int i = 0; i < count; i++) {
+               soSB3ermcddVuI3c cooldown = cooldowns.get(i);
+               float top = NebulaHud.rowTop(y, i, row);
+               float center = top + 9.0F;
+               ArrowsUtils2.m_5190(x + 7.0F, center - 8.0F, 16.0F, 16.0F, new Vector4f(), new Vector4i(-1), cooldown.m_7150());
+               String time = nebulaTime(cooldown);
+               float capsule = NebulaHud.capsule(font, time, x + width - 7.0F, center, 10, HudAppearance.NEBULA_TEXT, NebulaHud.CAPSULE);
+               String name = NebulaHud.fit(font, cooldown.m_7148().getString(), 13, width - 28.0F - capsule - 14.0F);
+               ArrowsUtils2.m_5186(font, name, x + 28.0F, NebulaHud.textY(center, 13), 13, HudAppearance.NEBULA_TEXT);
+               HudAppearance.drawNebulaBar(x + 28.0F, top + row - 4.0F, width - 35.0F, 2.0F, cooldown.progress);
+            }
+         }
+      } finally {
+         ArrowsUtils2.m_5193(font, icons);
+         AimbotComponent5.m_4844();
+         this.m_4005();
+      }
+   }
+
+   private static String nebulaTime(soSB3ermcddVuI3c cooldown) {
+      return cooldown.seconds < 60.0F ? String.format(Locale.ROOT, "%.1fs", cooldown.seconds) : cooldown.m_7149();
    }
 
    private static class soSB3ermcddVuI3c {

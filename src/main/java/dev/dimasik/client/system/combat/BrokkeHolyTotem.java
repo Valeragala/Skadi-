@@ -32,27 +32,79 @@ import java.util.Locale;
 
 /** HolyWorld AutoTotem behavior adapted from Brokke. */
 public final class BrokkeHolyTotem implements MinecraftContext {
- public final SliderSetting healthThreshold = new SliderSetting("HW здоровье", 6,1,20).m_828(0.5F);
- public final SliderSetting elytraHealthThreshold = new SliderSetting("HW здоровье на элитрах", 6,1,20).m_828(0.5F);
- public final CheckboxSetting swapWhileUsing = new CheckboxSetting("HW свапать при использовании",true);
- public final CheckboxSetting ignoreAbsorption = new CheckboxSetting("HW не учитывать доп сердца",false);
- public final CheckboxSetting returnItem = new CheckboxSetting("HW вернуть предмет",true);
- public final ItemListSetting triggers = new ItemListSetting("HW брать при", new ModuleEntry("Падение",true),new ModuleEntry("Кристалл",true),new ModuleEntry("Якори",true),new ModuleEntry("Динамит",true),new ModuleEntry("Трезубец",true),new ModuleEntry("Булава",false),new ModuleEntry("Копье",false));
- public final SliderSetting tntDistance = new SliderSetting("HW дистанция динамита",19,1,80).m_828(1);
- public final SliderSetting crystalDistance = new SliderSetting("HW дистанция кристалла",19,1,80).m_828(1);
- public final SliderSetting anchorDistance = new SliderSetting("HW дистанция якоря",6,1,20).m_828(0.5F);
+ public final SliderSetting healthThreshold = new SliderSetting("Здоровье", 6, 1, 20).m_828(0.5F);
+ public final SliderSetting elytraHealthThreshold = new SliderSetting("Здоровье на элитрах", 6, 1, 20).m_828(0.5F);
+ public final CheckboxSetting swapWhileUsing = new CheckboxSetting("Свапать при использовании", true);
+ public final CheckboxSetting ignoreAbsorption = new CheckboxSetting("Не учитывать доп сердца", false);
+ public final CheckboxSetting returnItem = new CheckboxSetting("Вернуть предмет", true);
+ public final ItemListSetting triggers = new ItemListSetting(
+    "Брать при",
+    new ModuleEntry("Падение", true),
+    new ModuleEntry("Кристалл", true),
+    new ModuleEntry("Якори", true),
+    new ModuleEntry("Динамит", true),
+    new ModuleEntry("Трезубец", true),
+    new ModuleEntry("Булава", false),
+    new ModuleEntry("Копье", false)
+ );
+ public final SliderSetting tntDistance = new SliderSetting("Дистанция до динамита", 19, 1, 80).m_828(1);
+ public final SliderSetting crystalDistance = new SliderSetting("Дистанция до кристалла", 19, 1, 80).m_828(1);
+ public final SliderSetting anchorDistance = new SliderSetting("Дистанция до якорей", 6, 1, 20).m_828(0.5F);
  private final AntiServerSwapComponent swap;
  private int savedSlot = -1;
+ private int totemCount;
+ private boolean holdingTotem;
  private ClientLevel lastLevel;
  private long swapTime, returnTime;
- public BrokkeHolyTotem(AntiServerSwapComponent swap) { this.swap=swap; }
- public void reset() { savedSlot=-1; swapTime=0; returnTime=0; danger=false; }
+
+ public BrokkeHolyTotem(AntiServerSwapComponent swap) {
+  this.swap = swap;
+  // Brokke's names collide with the Default implementation's, so keep the old config keys.
+  this.healthThreshold.withConfigKey("HW здоровье");
+  this.elytraHealthThreshold.withConfigKey("HW здоровье на элитрах");
+  this.swapWhileUsing.withConfigKey("HW свапать при использовании");
+  this.ignoreAbsorption.withConfigKey("HW не учитывать доп сердца");
+  this.returnItem.withConfigKey("HW вернуть предмет");
+  this.triggers.withConfigKey("HW брать при");
+  this.tntDistance.withConfigKey("HW дистанция динамита");
+  this.crystalDistance.withConfigKey("HW дистанция кристалла");
+  this.anchorDistance.withConfigKey("HW дистанция якоря");
+ }
+
+ /** All settings of this implementation, in the order Brokke lists them. */
+ public java.util.List<dev.dimasik.client.setting.Setting<?>> settings() {
+  return java.util.List.of(
+     this.healthThreshold,
+     this.elytraHealthThreshold,
+     this.swapWhileUsing,
+     this.ignoreAbsorption,
+     this.returnItem,
+     this.triggers,
+     this.crystalDistance,
+     this.anchorDistance,
+     this.tntDistance
+  );
+ }
+ public void reset() { savedSlot=-1; swapTime=0; returnTime=0; danger=false; holdingTotem=false; totemCount=0; }
  private boolean danger;
  public boolean isDanger() { return danger || savedSlot != -1 || f_11537.player != null && f_11537.player.getOffhandItem().is(Items.TOTEM_OF_UNDYING); }
+ public boolean isHoldingTotem() { return holdingTotem || danger; }
+ public int totemCount() { return totemCount; }
+
+ /** Puts a borrowed item back where it came from, the way Brokke does when the module is turned off. */
+ public void returnSavedItem() {
+  if (savedSlot != -1 && f_11537.player != null && f_11537.player.getOffhandItem().is(Items.TOTEM_OF_UNDYING)
+      && savedSlot >= 9 && savedSlot <= 44 && !f_11537.player.inventoryMenu.getSlot(savedSlot).getItem().isEmpty()) {
+   swap.m_925(40, savedSlot);
+   swap.m_921();
+  }
+  savedSlot = -1;
+ }
  public void tick() {
   if (lastLevel != f_11537.level) { reset(); lastLevel = f_11537.level; }
   if (f_11537.player == null || f_11537.level == null || f_11537.gameMode == null || f_11537.player.getMaxHealth() <= 2) return;
   if (f_11537.player.containerMenu != f_11537.player.inventoryMenu || !f_11537.player.containerMenu.getCarried().isEmpty()) return;
+  totemCount = countTotems();
   danger = isHealthLow()
       || triggers.m_7145("Кристалл") && isCrystalNearby()
       || triggers.m_7145("Якори") && isAnchorNearby()
@@ -62,6 +114,7 @@ public final class BrokkeHolyTotem implements MinecraftContext {
       || triggers.m_7145("Копье") && isSpearThreat()
       || triggers.m_7145("Падение") && isFallLethal();
   ItemStack off=f_11537.player.getOffhandItem(); boolean in=off.is(Items.TOTEM_OF_UNDYING);
+  holdingTotem = totemCount > 0 && (danger || savedSlot != -1);
   boolean cooldown=f_11537.player.getCooldowns().isOnCooldown(Items.TOTEM_OF_UNDYING.getDefaultInstance());
   long now=System.currentTimeMillis();
   if (danger && (!cooldown || in)) {
@@ -78,97 +131,32 @@ public final class BrokkeHolyTotem implements MinecraftContext {
   int found=-1; for(int i=9;i<=44;i++) { ItemStack s=f_11537.player.inventoryMenu.getSlot(i).getItem(); if(s.is(Items.TOTEM_OF_UNDYING) && (found==-1 || factor(s)<factor(f_11537.player.inventoryMenu.getSlot(found).getItem()) || factor(s)==factor(f_11537.player.inventoryMenu.getSlot(found).getItem()) && !s.isEnchanted() && f_11537.player.inventoryMenu.getSlot(found).getItem().isEnchanted())) found=i; } return found;
  }
  private static int factor(ItemStack s) { return Math.max(0, totemFactor(s)); }
+
+ private static int countTotems() {
+  int count = 0;
+  for (int i = 0; i < 36; i++) {
+   if (f_11537.player.getInventory().getItem(i).is(Items.TOTEM_OF_UNDYING)) count++;
+  }
+  if (f_11537.player.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) count++;
+  for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
+   if (f_11537.player.getItemBySlot(slot).is(Items.TOTEM_OF_UNDYING)) count++;
+  }
+  return count;
+ }
 public static CompoundTag getNBT(ItemStack stack) {
-      if (stack != null && !stack.isEmpty()) {
-         CustomData customData = stack.get(DataComponents.CUSTOM_DATA);
-         return customData != null ? customData.copyTag() : null;
-      } else {
-         return null;
-      }
+      return BrokkeItemUtility.getNBT(stack);
    }
-public static String donNBT(ItemStack itemStack) {
-      CompoundTag customData = getNBT(itemStack);
-      if (customData == null) {
-         return "";
-      } else if (customData.contains("don-item")) {
-         return customData.getString("don-item").orElse("");
-      } else {
-         return customData.contains("spooky-item") ? customData.getString("spooky-item").orElse("") : "";
-      }
-   }
-public static BrokkeDonateItem getBrokkeDonateItem(ItemStack stack) {
-      if (stack != null && !stack.isEmpty() && !stack.is(Items.PLAYER_HEAD)) {
-         String val = donNBT(stack);
-         if (!val.isEmpty()) {
-            for (BrokkeDonateItem item : BrokkeDonateItem.values()) {
-               for (String key : item.getNbt()) {
-                  if (val.equalsIgnoreCase(key)) {
-                     return item;
-                  }
-               }
-            }
-         }
 
-         String name = stack.getHoverName().getString().replaceAll("§[0-9a-fk-orA-FK-OR]", "").trim().toLowerCase(Locale.ROOT);
-         if (!name.isEmpty()) {
-            for (BrokkeDonateItem item : BrokkeDonateItem.values()) {
-               for (String keyx : item.getNbt()) {
-                  if (name.contains(keyx.toLowerCase(Locale.ROOT))) {
-                     return item;
-                  }
-               }
-            }
-         }
-
-         return null;
-      } else {
-         return null;
-      }
+   public static String donNBT(ItemStack itemStack) {
+      return BrokkeItemUtility.donNBT(itemStack);
    }
-public static int totemFactor(ItemStack stack) {
-      if (stack != null && !stack.isEmpty()) {
-         BrokkeDonateItem don = getBrokkeDonateItem(stack);
-         if (don != null) {
-            return 12 - don.getTotem();
-         } else {
-            String name = stack.getHoverName().getString().toLowerCase();
-            if (name.contains("infinity") || name.contains("инфинити")) {
-               return 11;
-            } else if (name.contains("eternity") || name.contains("этернити")) {
-               return 10;
-            } else if (name.contains("stinger") || name.contains("стингер")) {
-               return 9;
-            } else if (name.contains("satir") || name.contains("сатир")) {
-               return 8;
-            } else if (name.contains("mythical") || name.contains("мифическ")) {
-               return 7;
-            } else if (name.contains("legendary") || name.contains("легендарн")) {
-               return 6;
-            } else if (name.contains("epic") || name.contains("эпическ")) {
-               return 5;
-            } else if (name.contains("крушител") || name.contains("krush")) {
-               return 11;
-            } else if (name.contains("карател") || name.contains("karatel")) {
-               return 10;
-            } else if (name.contains("гармони") || name.contains("garmon")) {
-               return 9;
-            } else if (name.contains("дедал") || name.contains("dedal")) {
-               return 8;
-            } else if (name.contains("ехидн") || name.contains("ehidna")) {
-               return 7;
-            } else if (name.contains("гран") || name.contains("gran")) {
-               return 6;
-            } else if (name.contains("тритон") || name.contains("triton")) {
-               return 5;
-            } else if (!name.contains("феникс") && !name.contains("fenix")) {
-               return stack.isEnchanted() ? 1 : 0;
-            } else {
-               return 4;
-            }
-         }
-      } else {
-         return -1;
-      }
+
+   public static BrokkeDonateItem getBrokkeDonateItem(ItemStack stack) {
+      return BrokkeItemUtility.getDonateItem(stack);
+   }
+
+   public static int totemFactor(ItemStack stack) {
+      return BrokkeItemUtility.totemFactor(stack);
    }
 
 private float currentHealth() {

@@ -1,5 +1,6 @@
 package dev.dimasik.client.module.render;
 
+import dev.dimasik.client.system.render.ViewCull;
 import com.mojang.blaze3d.IndexType;
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
@@ -968,6 +969,8 @@ public class Particles extends Module {
       }
    }
 
+   private final ViewCull viewCull = new ViewCull();
+
    private void m_1703(AimAssistEvent3 var1) {
       if (!this.f_3408.isEmpty()) {
          this.f_3363.values().forEach(List::clear);
@@ -979,6 +982,7 @@ public class Particles extends Module {
          long var6 = System.currentTimeMillis();
          boolean var8 = this.m_1726();
          boolean var9 = this.m_1690() || this.f_3405.m_8768();
+         this.viewCull.update(var1, Optimization.cullVisuals());
 
          for (Particles.aGUbKDRTs5PvAI8k var11 : this.f_3408) {
             double var12;
@@ -1003,10 +1007,16 @@ public class Particles extends Module {
                if (!(var24 <= f_3756)) {
                   float var25 = Mth.clamp((float)(var6 - var11.f_3259) / (float)Math.max(1L, var11.f_3260), 0.0F, 1.0F);
                   float var26 = var11.m_1663(var25, var6);
+                  float size = var11.f_3257 * f_3757 * var26;
+                  float glow = var9 ? Math.max(1.0F, f_3760 * f_3761 * var11.m_1665() * (var11.f_3265 ? f_3762 : 1.0F)) : 1.0F;
+                  if (!this.viewCull.sphere(var18, var20, var22, size * glow)) {
+                     continue;
+                  }
+
                   var11.f_3246 = var18;
                   var11.f_3247 = var20;
                   var11.f_3248 = var22;
-                  var11.f_3249 = var11.f_3257 * f_3757 * var26;
+                  var11.f_3249 = size;
                   var11.f_3251 = var11.f_3256 & f_3758 | (int)(f_3759 * var24) << 24;
                   List var27 = this.f_3363.computeIfAbsent(var11.f_3262, var0 -> new ArrayList<>());
                   if (var27.isEmpty()) {

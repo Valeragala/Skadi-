@@ -1,5 +1,6 @@
 package dev.dimasik.client.module.movement;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.dimasik.client.DimasikClient;
 import dev.dimasik.client.module.Category;
 import dev.dimasik.client.module.Module;
@@ -7,7 +8,9 @@ import dev.dimasik.client.module.combat.Aura;
 import dev.dimasik.client.setting.impl.CheckboxSetting;
 import dev.dimasik.client.setting.impl.MultiChoiceSetting;
 import dev.dimasik.client.setting.impl.SliderSetting;
+import dev.dimasik.client.system.core.ElapsedTimer;
 import dev.dimasik.client.system.core.ModuleEntry;
+import dev.dimasik.client.system.feature.AiTesterUtils;
 import dev.dimasik.client.system.movement.FlyEvent;
 import dev.dimasik.client.system.movement.SpeedEvent;
 import dev.dimasik.client.system.aura.AuraUtils5;
@@ -15,6 +18,7 @@ import dev.dimasik.client.system.event.AhEvent3;
 import dev.dimasik.client.system.event.AntiServerSwapEvent;
 import dev.dimasik.client.system.combat.CriticalsUtils;
 import dev.dimasik.client.system.combat.AimbotUtils;
+import dev.dimasik.client.system.rotation.HitboxAimPoint;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.phys.AABB;
@@ -29,6 +33,9 @@ import java.util.Optional;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -44,14 +51,46 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.boat.Boat;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.minecraft.world.item.component.ItemAttributeModifiers.Entry;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 public class Speed extends Module {
+   private static final String ICE_MODE = "Лед";
+   private static final String ICE_NO_ITEM = "Нужен лёд в хотбаре!";
+   private static final Item[] ICE_ITEMS = new Item[]{Items.BLUE_ICE, Items.PACKED_ICE, Items.ICE};
+   private static final long ICE_HEAD_HOLD_NANOS = 200_000_000L;
+   private static final Direction[] ICE_SUPPORT_ORDER = new Direction[]{
+      Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST, Direction.UP
+   };
+
+   private final CheckboxSetting iceAutoJump;
+   private final CheckboxSetting iceOnlyMoving;
+   private final CheckboxSetting iceRotation;
+   private final SliderSetting iceDelay;
+   private final ElapsedTimer iceTimer = new ElapsedTimer();
+   private final AhEvent2<AimbotEvent> iceRotationListener;
+
+   private BlockHitResult iceHit;
+   private float iceHeadYaw;
+   private float iceHeadPitch;
+   private long iceHeadUntil;
+   private int icePreviousSlot = -1;
+   private int iceSelectedSlot = -1;
+   private InteractionHand iceHand;
+   private int iceSlot = -1;
+   private boolean iceJumpForced;
+   private boolean icePlacedThisJump;
    private final SliderSetting skadiVanillaSpeed;
    private final SliderSetting skadiGrimMultiplier;
    private final SliderSetting skadiHolyWorldMultiplier;
@@ -257,7 +296,8 @@ public class Speed extends Module {
          new ModuleEntry("ФанТайм"),
          new ModuleEntry("ХолиВорлд"),
          new ModuleEntry("ГримЭксплоит"),
-         new ModuleEntry("ХолиВорлд-Энтити")
+         new ModuleEntry("ХолиВорлд-Энтити"),
+         new ModuleEntry(ICE_MODE)
       );
       this.f_12664 = new SliderSetting(f_12695, f_12696, 0.0F, 2.0F).m_828(f_12697).m_822(() -> this.f_12663.m_7568(f_12811));
       this.f_12665 = new SliderSetting(f_12698, f_12699, 1.0F, f_12700).m_828(f_12701).m_822(() -> this.f_12663.m_7568(f_12810));
@@ -288,6 +328,15 @@ public class Speed extends Module {
          .m_822(() -> this.f_12663.m_7568("ХолиВорлд-Энтити"));
       this.requireMoving = new CheckboxSetting("Требуется движение", true)
          .m_822(() -> this.f_12663.m_7568("ХолиВорлд-Энтити"));
+      this.iceAutoJump = new CheckboxSetting("Авто-прыжок", true)
+         .m_822(() -> this.f_12663.m_7568(ICE_MODE));
+      this.iceOnlyMoving = new CheckboxSetting("Только при движении", true)
+         .m_822(() -> this.f_12663.m_7568(ICE_MODE));
+      this.iceRotation = new CheckboxSetting("Ротация льда", true)
+         .m_822(() -> this.f_12663.m_7568(ICE_MODE));
+      this.iceDelay = new SliderSetting("Задержка льда", 0.0F, 0.0F, 300.0F)
+         .m_828(10.0F).m_822(() -> this.f_12663.m_7568(ICE_MODE));
+      this.iceRotationListener = this::prepareIce;
       this.f_12675 = -1;
       this.f_12681 = this::m_4601;
       this.f_12682 = this::m_4594;
@@ -314,7 +363,11 @@ public class Speed extends Module {
          this.entityRange,
          this.entityExpand,
          this.onlyPlayers,
-         this.requireMoving
+         this.requireMoving,
+         this.iceAutoJump,
+         this.iceOnlyMoving,
+         this.iceRotation,
+         this.iceDelay
       );
    }
 
@@ -440,6 +493,12 @@ public class Speed extends Module {
       if (!this.f_12663.m_7568("ГримЭксплоит") && (exploitTicks != 0 || groundTicks != 0)) {
          resetExploit();
       }
+      if (this.f_12663.m_7568(ICE_MODE)) {
+         this.tickIce();
+         return;
+      }
+      this.releaseIceJump();
+      this.releaseIceSlot();
       if (isSkadiMode()) {
          tickSkadiSpeed();
          return;
@@ -543,6 +602,11 @@ public class Speed extends Module {
    }
 
    private void m_4599() {
+      this.clearIcePending();
+      this.iceHeadUntil = 0L;
+      this.releaseIceJump();
+      this.releaseIceSlot();
+      this.icePlacedThisJump = false;
       resetExploit();
       this.m_4595();
       this.f_12674 = 0;
@@ -624,6 +688,11 @@ public class Speed extends Module {
    }
 
    public void m_4607(AimbotEvent.Class_13dQBetjQQOBNsco var1) {
+      if (this.f_12663.m_7568(ICE_MODE)) {
+         this.placeIce(var1);
+         return;
+      }
+
       if (this.m_4578() && this.f_12663.m_7568(f_12793)) {
          this.m_4599();
       } else if (this.f_12663.m_7568(f_12794)) {
@@ -886,4 +955,299 @@ public class Speed extends Module {
         double rad = Math.toRadians(f_11537.player.getYRot());
         f_11537.player.push((-Math.sin(rad)) * power * collisions, 0.0d, Math.cos(rad) * power * collisions);
     }
+
+   // ------------------------------------------------------------------
+   //  Режим "Лед": ставит лёд под игрока и прыгает, направление задаёт игрок
+   // ------------------------------------------------------------------
+
+   /** Держим прыжок, пока игрок сам идёт — ввод движения не трогаем. */
+   private void tickIce() {
+      if (f_11537.player == null || f_11537.level == null || f_11537.options == null) {
+         return;
+      }
+
+      if (f_11537.player.onGround()) {
+         this.icePlacedThisJump = false;
+      }
+
+      boolean gui = f_11537.gui != null && f_11537.gui.screen() != null;
+      if (!gui && this.isIceMoving() && !f_11537.player.isUsingItem()) {
+         this.selectIceSlot();
+      }
+      if (!this.iceAutoJump.m_8768() || gui || !this.isIceMoving()) {
+         this.releaseIceJump();
+         return;
+      }
+
+      f_11537.options.keyJump.setDown(true);
+      this.iceJumpForced = true;
+   }
+
+   private void releaseIceJump() {
+      if (!this.iceJumpForced) {
+         return;
+      }
+
+      this.iceJumpForced = false;
+      if (f_11537.options != null) {
+         boolean physical = f_11537.getWindow() != null
+            && InputConstants.isKeyDown(f_11537.getWindow(), f_11537.options.keyJump.key.getValue());
+         f_11537.options.keyJump.setDown(physical);
+      }
+   }
+
+   private boolean isIceMoving() {
+      if (f_11537.options == null) {
+         return false;
+      }
+
+      if (!this.iceOnlyMoving.m_8768()) {
+         return true;
+      }
+
+      return f_11537.options.keyUp.isDown()
+         || f_11537.options.keyDown.isDown()
+         || f_11537.options.keyLeft.isDown()
+         || f_11537.options.keyRight.isDown();
+   }
+
+   private void prepareIce(AimbotEvent event) {
+      this.clearIcePending();
+      if (event.m_1581() || !this.m_776() || !this.f_12663.m_7568(ICE_MODE) || f_11537.player == null
+         || f_11537.level == null || f_11537.gameMode == null || !this.isIceMoving() || f_11537.player.isUsingItem()
+         || f_11537.player.getAbilities().flying || f_11537.player.isFallFlying() || f_11537.player.isInWater()
+         || this.icePlacedThisJump || f_11537.player.onGround() || !this.iceTimer.m_4458(this.iceDelay.m_8768())) {
+         return;
+      }
+
+      int selected = f_11537.player.getInventory().getSelectedSlot();
+      InteractionHand hand = this.isIce(f_11537.player.getMainHandItem()) ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+      int slot = hand == InteractionHand.MAIN_HAND ? selected : -1;
+      if (hand == InteractionHand.OFF_HAND && !this.isIce(f_11537.player.getOffhandItem())) {
+         AiTesterUtils.m_6731(ICE_NO_ITEM);
+         return;
+      }
+
+      Vec3 eye = f_11537.player.getEyePosition();
+      BlockHitResult hit = this.findIceHit(eye);
+      if (hit == null) {
+         return;
+      }
+
+      this.iceHit = hit;
+      this.iceHand = hand;
+      this.iceSlot = slot;
+      if (this.iceRotation.m_8768()) {
+         var aim = HitboxAimPoint.rotationTo(eye, hit.getLocation());
+         event.m_7395(Mth.rotLerp(1.0F, event.m_7396(), aim.x));
+         event.m_7400(aim.y);
+      }
+   }
+
+   public boolean hasIceHeadRotation() {
+      return this.m_776() && this.f_12663.m_7568(ICE_MODE) && this.iceRotation.m_8768()
+         && System.nanoTime() < this.iceHeadUntil;
+   }
+
+   public float getIceHeadYaw() {
+      return this.iceHeadYaw;
+   }
+
+   public float getIceHeadPitch() {
+      return this.iceHeadPitch;
+   }
+
+   private BlockHitResult findIceHit(Vec3 eye) {
+      AABB box = f_11537.player.getBoundingBox();
+      Vec3 motion = f_11537.player.getDeltaMovement();
+      int top = Mth.floor(box.minY);
+      // Выбираем уровень, верх которого ноги пересекут на следующем тике спуска.
+      if (motion.y >= 0.0 || box.minY + motion.y > top) {
+         return null;
+      }
+
+      int level = top - 1;
+      double x = f_11537.player.getX();
+      double z = f_11537.player.getZ();
+      BlockPos underCenter = BlockPos.containing(x, level, z);
+      AABB next = box.move(motion.x, 0.0, motion.z);
+      if (this.overlapsIceColumn(next, underCenter)) {
+         BlockHitResult hit = this.resolveIceSupport(underCenter, eye);
+         if (hit != null) {
+            return hit;
+         }
+      }
+
+      // На границе блоков соседняя клетка подходит, если она уже находится под хитбоксом ног.
+      BlockPos underEdge = BlockPos.containing(
+         Mth.clamp(x + motion.x, box.minX + 1.0E-5, box.maxX - 1.0E-5), level,
+         Mth.clamp(z + motion.z, box.minZ + 1.0E-5, box.maxZ - 1.0E-5)
+      );
+      return !underEdge.equals(underCenter) && this.overlapsIceColumn(next, underEdge)
+         ? this.resolveIceSupport(underEdge, eye) : null;
+   }
+
+   private boolean overlapsIceColumn(AABB box, BlockPos pos) {
+      return box.maxX > pos.getX() && box.minX < pos.getX() + 1.0
+         && box.maxZ > pos.getZ() && box.minZ < pos.getZ() + 1.0;
+   }
+
+   private boolean canPlaceIceAt(BlockPos pos) {
+      BlockState state = f_11537.level.getBlockState(pos);
+      AABB box = f_11537.player.getBoundingBox();
+      return f_11537.level.isInWorldBounds(pos) && f_11537.level.getWorldBorder().isWithinBounds(pos)
+         && state.canBeReplaced() && state.getFluidState().isEmpty()
+         && this.overlapsIceColumn(box, pos) && !new AABB(pos).intersects(box);
+   }
+
+   private BlockHitResult resolveIceSupport(BlockPos target, Vec3 eye) {
+      if (!this.canPlaceIceAt(target)) {
+         return null;
+      }
+
+      double reach = f_11537.player.blockInteractionRange();
+      for (Direction direction : ICE_SUPPORT_ORDER) {
+         BlockPos support = target.relative(direction);
+         BlockState state = f_11537.level.getBlockState(support);
+         if (state.canBeReplaced()) {
+            continue;
+         }
+
+         VoxelShape shape = state.getCollisionShape(f_11537.level, support);
+         Direction side = direction.getOpposite();
+         for (AABB part : shape.toAabbs()) {
+            Vec3 point = part.getCenter().add(
+               support.getX() + side.getStepX() * part.getXsize() * 0.5,
+               support.getY() + side.getStepY() * part.getYsize() * 0.5,
+               support.getZ() + side.getStepZ() * part.getZsize() * 0.5
+            );
+            Vec3 delta = point.subtract(eye);
+            if (delta.lengthSqr() > reach * reach) {
+               continue;
+            }
+            BlockHitResult hit = this.traceIce(eye, point.add(delta.normalize().scale(1.0E-4)));
+            if (hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(support) && hit.getDirection() == side) {
+               return hit;
+            }
+         }
+      }
+
+      return null;
+   }
+
+   private BlockHitResult traceIce(Vec3 eye, Vec3 end) {
+      return f_11537.level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, f_11537.player));
+   }
+
+   private void placeIce(AimbotEvent event) {
+      BlockHitResult hit = this.iceHit;
+      InteractionHand hand = this.iceHand;
+      int slot = this.iceSlot;
+      this.clearIcePending();
+      if (hit == null || f_11537.player == null || f_11537.level == null || f_11537.gameMode == null) {
+         return;
+      }
+
+      BlockPos support = hit.getBlockPos();
+      BlockPos target = support.relative(hit.getDirection());
+      if (f_11537.level.getBlockState(support).canBeReplaced() || !this.canPlaceIceAt(target)) {
+         return;
+      }
+
+      if (this.iceRotation.m_8768()) {
+         Vec3 eye = event.m_7399().add(0.0, f_11537.player.getEyeHeight(), 0.0);
+         Vec3 look = Vec3.directionFromRotation(event.m_7397(), event.m_7396());
+         BlockHitResult aimedHit = this.traceIce(eye, eye.add(look.scale(f_11537.player.blockInteractionRange())));
+         if (aimedHit.getType() != HitResult.Type.BLOCK || !aimedHit.getBlockPos().equals(support)
+            || aimedHit.getDirection() != hit.getDirection()) {
+            return;
+         }
+         hit = aimedHit;
+      }
+
+      ItemStack stack = hand == InteractionHand.OFF_HAND
+         ? f_11537.player.getOffhandItem()
+         : f_11537.player.getInventory().getItem(slot);
+      if (!this.isIce(stack) || !(stack.getItem() instanceof BlockItem iceItem)) {
+         return;
+      }
+
+      if (hand == InteractionHand.MAIN_HAND && f_11537.player.getInventory().getSelectedSlot() != slot) {
+         return;
+      }
+      InteractionResult interaction = f_11537.gameMode.useItemOn(f_11537.player, hand, hit);
+      if (interaction.consumesAction() && f_11537.level.getBlockState(target).is(iceItem.getBlock())) {
+         if (this.iceRotation.m_8768()) {
+            this.iceHeadYaw = event.m_7396();
+            this.iceHeadPitch = event.m_7397();
+            this.iceHeadUntil = System.nanoTime() + ICE_HEAD_HOLD_NANOS;
+         }
+         f_11537.player.swing(hand);
+         this.icePlacedThisJump = true;
+         this.iceTimer.m_4459();
+      }
+   }
+
+   private void selectIceSlot() {
+      if (f_11537.player == null || f_11537.gameMode == null || this.isIce(f_11537.player.getMainHandItem())) {
+         return;
+      }
+      int slot = this.findIceSlot();
+      if (slot == -1) {
+         return;
+      }
+      int previous = f_11537.player.getInventory().getSelectedSlot();
+      if (this.icePreviousSlot == -1 || previous != this.iceSelectedSlot) {
+         this.icePreviousSlot = previous;
+      }
+      this.iceSelectedSlot = slot;
+      f_11537.player.getInventory().setSelectedSlot(slot);
+      f_11537.gameMode.ensureHasSentCarriedItem();
+   }
+
+   private void releaseIceSlot() {
+      if (f_11537.player != null && this.icePreviousSlot != -1
+         && f_11537.player.getInventory().getSelectedSlot() == this.iceSelectedSlot) {
+         f_11537.player.getInventory().setSelectedSlot(this.icePreviousSlot);
+      }
+      this.icePreviousSlot = -1;
+      this.iceSelectedSlot = -1;
+   }
+
+   private void clearIcePending() {
+      this.iceHit = null;
+      this.iceHand = null;
+      this.iceSlot = -1;
+   }
+
+   private int findIceSlot() {
+      if (f_11537.player == null) {
+         return -1;
+      }
+
+      for (Item item : ICE_ITEMS) {
+         for (int slot = 0; slot < 9; slot++) {
+            ItemStack stack = f_11537.player.getInventory().getItem(slot);
+            if (!stack.isEmpty() && stack.is(item)) {
+               return slot;
+            }
+         }
+      }
+
+      return -1;
+   }
+
+   private boolean isIce(ItemStack stack) {
+      if (stack == null || stack.isEmpty()) {
+         return false;
+      }
+
+      for (Item item : ICE_ITEMS) {
+         if (stack.is(item)) {
+            return true;
+         }
+      }
+
+      return false;
+   }
 }

@@ -10,6 +10,7 @@ import dev.dimasik.client.system.ui.ThemeEditor;
 
 
 import dev.dimasik.client.DimasikClient;
+import dev.dimasik.client.ui.screen.AsciiMenuBackground;
 import dev.dimasik.client.ui.screen.Screen_1;
 import dev.dimasik.client.ui.screen.StarMenuBackground;
 import net.minecraft.client.Minecraft;
@@ -127,7 +128,9 @@ public final class GuiRenderer4 {
                AimbotComponent5.m_4814(new Matrix4f());
                AimbotComponent5.m_4830();
                AimbotComponent5.m_4844();
-               if (Screen_1.isStarStyle()) {
+               if (Screen_1.isAsciiStyle()) {
+                  renderAsciiLoading(var2, var3, var10, var0.alpha);
+               } else if (Screen_1.isStarStyle()) {
                   renderStarLoading(var0.session, var2, var3, var10, var0.alpha);
                } else {
                   m_4693(var7, var8, var9, var10, var0.alpha);
@@ -233,6 +236,57 @@ public final class GuiRenderer4 {
       String percent = Math.round(progress * 100.0F) + "%";
       float percentX = barX + barW - AimbotComponent5.m_4826(font, percent, textSize, 1.0F);
       AimbotComponent5.m_4857(font, percent, percentX, textY, textSize, m_4694(0xFFFFFFFF, barAlpha), 0.0F, 0.5F, 1.0F);
+   }
+
+   /**
+    * Loading screen for main menu style 4 (ascii menu): the same streaming-ascii background as the
+    * menu, the SKADI word-mark materialising with load progress, and a bracketed terminal progress bar.
+    */
+   private static void renderAsciiLoading(int width, int height, long elapsed, float alpha) {
+      int left = m_4700(ThemeColorRole.MAIN, f_13259);
+      int right = m_4700(ThemeColorRole.MAIN_TWO, f_13260);
+      float progress = Mth.clamp(f_13248, 0.0F, 1.0F);
+      float reveal = m_4692(Mth.clamp(progress * 1.15F, 0.0F, 1.0F));
+      AsciiMenuBackground.INSTANCE.render(width, height, left, alpha, reveal);
+
+      float s = Math.min(width / 1920.0F, height / 1080.0F);
+      float ox = (width - 1920.0F * s) * 0.5F;
+      float oy = (height - 1080.0F * s) * 0.5F;
+      ScreenComponent5 font = ArmorDurabilityUtils.m_9589();
+
+      float barIn = m_4691(Mth.clamp((elapsed - 250.0F) / 500.0F, 0.0F, 1.0F));
+      float barAlpha = alpha * barIn;
+      if (barAlpha <= 0.001F) {
+         return;
+      }
+
+      int cells = 28;
+      int filled = Math.round(progress * cells);
+      StringBuilder bar = new StringBuilder("[");
+      for (int i = 0; i < cells; i++) {
+         bar.append(i < filled ? '#' : '-');
+      }
+      bar.append(']');
+      float cx = ox + 960.0F * s;
+      float size = 16.0F * s;
+      float barW = AimbotComponent5.m_4826(font, bar.toString(), size, 1.0F);
+      float barY = oy + 560.0F * s;
+      AimbotComponent5.m_4857(font, bar.toString(), cx - barW * 0.5F, AimbotComponent5.m_4839(font, barY, size), size,
+         m_4694(starMix(left, right, progress), barAlpha), 0.0F, 0.5F, 1.0F);
+
+      float textSize = 13.0F * s;
+      int dots = (int)(elapsed / 400L % 4L);
+      String status = progress >= 1.0F ? "> ready" : "> loading modules" + ".".repeat(dots);
+      String percent = Math.round(progress * 100.0F) + "%";
+      float lineY = barY + 28.0F * s;
+      float statusW = AimbotComponent5.m_4826(font, status, textSize, 1.0F);
+      float gap = 24.0F * s;
+      float pctW = AimbotComponent5.m_4826(font, percent, textSize, 1.0F);
+      float lx = cx - (statusW + gap + pctW) * 0.5F;
+      AimbotComponent5.m_4857(font, status, lx, AimbotComponent5.m_4839(font, lineY, textSize), textSize,
+         m_4694(0xFF9AA4B2, barAlpha), 0.0F, 0.5F, 1.0F);
+      AimbotComponent5.m_4857(font, percent, lx + statusW + gap, AimbotComponent5.m_4839(font, lineY, textSize), textSize,
+         m_4694(0xFFFFFFFF, barAlpha), 0.0F, 0.5F, 1.0F);
    }
 
    /** One half of the sheen: a horizontal gradient from {@code from} to {@code to}, clipped to [minX, maxX]. */

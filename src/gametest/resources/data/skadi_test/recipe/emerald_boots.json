@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "X": "minecraft:emerald"
+  },
+  "pattern": [
+    "X X",
+    "X X"
+  ],
+  "result": {
+    "id": "minecraft:diamond_boots",
+    "components": {
+      "minecraft:custom_name": {
+        "text": "Изумрудный ботинки",
+        "italic": false
+      },
+      "minecraft:trim": {
+        "material": "minecraft:emerald",
+        "pattern": "minecraft:dune"
+      },
+      "minecraft:enchantments": {
+        "minecraft:protection": 3
+      }
+    }
+  }
+}

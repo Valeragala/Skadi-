@@ -120,29 +120,29 @@ public class Module implements MinecraftContext {
 
       for (Setting var4 : this.f_407) {
          if (var4 instanceof CheckboxSetting var5) {
-            var2.addProperty(var5.m_8764(), var5.m_8768());
-            var2.addProperty(var5.m_8764() + SETTING_KEY_SUFFIX, var5.m_5183().m_1369());
+            var2.addProperty(var5.configKey(), var5.m_8768());
+            var2.addProperty(var5.configKey() + SETTING_KEY_SUFFIX, var5.m_5183().m_1369());
          } else if (var4 instanceof ColorSetting var6) {
-            var2.addProperty(var6.m_8764(), var6.storedColor());
+            var2.addProperty(var6.configKey(), var6.storedColor());
          } else if (var4 instanceof SliderSetting var7) {
-            var2.addProperty(var7.m_8764(), Math.clamp(var7.m_8768(), var7.m_824(), var7.m_813()));
+            var2.addProperty(var7.configKey(), Math.clamp(var7.m_8768(), var7.m_824(), var7.m_813()));
          } else if (var4 instanceof ModeSetting var8) {
-            var2.addProperty(var8.m_8764(), var8.m_8768());
+            var2.addProperty(var8.configKey(), var8.m_8768());
          } else if (var4 instanceof IntegerSetting var9) {
-            var2.addProperty(var9.m_8764(), var9.m_8768());
+            var2.addProperty(var9.configKey(), var9.m_8768());
          } else if (var4 instanceof PositionSetting var10) {
-            var2.addProperty(var10.m_8764(), var10.m_8768().x + f_439 + var10.m_8768().y);
+            var2.addProperty(var10.configKey(), var10.m_8768().x + f_439 + var10.m_8768().y);
          } else if (var4 instanceof MultiChoiceSetting var11) {
             JsonObject var17 = new JsonObject();
             String selected = var11.m_7566() != null ? var11.m_7566()
                : (var11.m_7564() == null ? "" : var11.m_7564().m_1181());
-            var2.addProperty(var11.m_8764(), selected);
+            var2.addProperty(var11.configKey(), selected);
 
             for (ModuleEntry var19 : var11.m_8768()) {
                var17.addProperty(var19.m_1181(), var19.m_1189().m_1369());
             }
 
-            var2.add(var11.m_8764() + ENTRY_KEYS_SUFFIX, var17);
+            var2.add(var11.configKey() + ENTRY_KEYS_SUFFIX, var17);
          } else if (var4 instanceof ItemListSetting var12) {
             JsonObject var13 = new JsonObject();
             StringBuilder var14 = new StringBuilder();
@@ -157,8 +157,8 @@ public class Module implements MinecraftContext {
                }
             }
 
-            var2.addProperty(var12.m_8764(), var14.toString());
-            var2.add(var12.m_8764() + ENTRY_KEYS_SUFFIX, var13);
+            var2.addProperty(var12.configKey(), var14.toString());
+            var2.add(var12.configKey() + ENTRY_KEYS_SUFFIX, var13);
          }
       }
 
@@ -234,11 +234,11 @@ public class Module implements MinecraftContext {
             JsonObject var2 = var1.getAsJsonObject(f_438);
 
             for (Setting var4 : this.f_407) {
-               if (!(var4 instanceof StringSetting) && var2.has(var4.m_8764())) {
+               if (!(var4 instanceof StringSetting) && var2.has(var4.configKey())) {
                   try {
                      switch (var4) {
                         case CheckboxSetting var7:
-                           JsonElement checkboxValue = var2.get(var4.m_8764());
+                           JsonElement checkboxValue = var2.get(var4.configKey());
                            if (checkboxValue.isJsonPrimitive() && checkboxValue.getAsJsonPrimitive().isBoolean()) {
                               var7.m_823(checkboxValue.getAsBoolean());
                            } else {
@@ -246,26 +246,26 @@ public class Module implements MinecraftContext {
                               var7.m_823(var7.m_8765());
                            }
                            var7.m_5183().m_1367(-1);
-                           if (var2.has(var7.m_8764() + SETTING_KEY_SUFFIX)) {
-                              var7.m_5183().m_1367(var2.get(var7.m_8764() + SETTING_KEY_SUFFIX).getAsInt());
+                           if (var2.has(var7.configKey() + SETTING_KEY_SUFFIX)) {
+                              var7.m_5183().m_1367(var2.get(var7.configKey() + SETTING_KEY_SUFFIX).getAsInt());
                            } else if (checkboxValue.isJsonPrimitive() && checkboxValue.getAsJsonPrimitive().isNumber()) {
                               var7.m_5183().m_1367(checkboxValue.getAsInt());
                            }
                            break;
                         case ColorSetting var8:
-                           var8.m_823(var2.get(var4.m_8764()).getAsInt());
+                           var8.m_823(var2.get(var4.configKey()).getAsInt());
                            break;
                         case SliderSetting var9:
-                           var9.m_829(var2.get(var9.m_8764()).getAsFloat());
+                           var9.m_829(var2.get(var9.configKey()).getAsFloat());
                            break;
                         case ModeSetting var10:
-                           var10.m_823(var2.get(var4.m_8764()).getAsString());
+                           var10.m_823(var2.get(var4.configKey()).getAsString());
                            break;
                         case IntegerSetting var11:
-                           var11.m_823(var2.get(var4.m_8764()).getAsInt());
+                           var11.m_823(var2.get(var4.configKey()).getAsInt());
                            break;
                         case PositionSetting var12:
-                           String[] var23 = var2.get(var4.m_8764()).getAsString().split(f_439);
+                           String[] var23 = var2.get(var4.configKey()).getAsString().split(f_439);
                            if (var23.length == 2) {
                               Vector2f var25 = new Vector2f(Float.parseFloat(var23[0]), Float.parseFloat(var23[1]));
                               var12.m_823(var25);
@@ -273,12 +273,12 @@ public class Module implements MinecraftContext {
                            break;
                         case MultiChoiceSetting var13:
                            var13.m_1765();
-                           JsonElement choiceValue = var2.get(var13.m_8764());
+                           JsonElement choiceValue = var2.get(var13.configKey());
                            if (choiceValue.isJsonPrimitive()) {
                               var13.m_1766(choiceValue.getAsString());
                            }
-                           JsonObject choiceKeys = var2.has(var13.m_8764() + ENTRY_KEYS_SUFFIX)
-                              ? var2.getAsJsonObject(var13.m_8764() + ENTRY_KEYS_SUFFIX)
+                           JsonObject choiceKeys = var2.has(var13.configKey() + ENTRY_KEYS_SUFFIX)
+                              ? var2.getAsJsonObject(var13.configKey() + ENTRY_KEYS_SUFFIX)
                               : (choiceValue.isJsonObject() ? choiceValue.getAsJsonObject() : null);
                            if (choiceKeys != null) {
                               for (ModuleEntry entry : var13.m_8768()) {
@@ -290,7 +290,7 @@ public class Module implements MinecraftContext {
                            break;
                         case ItemListSetting var14:
                            var14.m_7146();
-                           JsonElement listValue = var2.get(var14.m_8764());
+                           JsonElement listValue = var2.get(var14.configKey());
                            String[] var15 = listValue.isJsonPrimitive() ? listValue.getAsString().split(f_440) : new String[0];
                            for (ModuleEntry var17 : var14.m_8768()) {
                               if (listValue.isJsonPrimitive()) {
@@ -303,8 +303,8 @@ public class Module implements MinecraftContext {
                               }
                            }
 
-                           JsonObject listKeys = var2.has(var14.m_8764() + ENTRY_KEYS_SUFFIX)
-                              ? var2.getAsJsonObject(var14.m_8764() + ENTRY_KEYS_SUFFIX)
+                           JsonObject listKeys = var2.has(var14.configKey() + ENTRY_KEYS_SUFFIX)
+                              ? var2.getAsJsonObject(var14.configKey() + ENTRY_KEYS_SUFFIX)
                               : (listValue.isJsonObject() ? listValue.getAsJsonObject() : null);
                            if (listKeys != null) {
                               for (ModuleEntry entry : var14.m_8768()) {
@@ -376,7 +376,7 @@ public class Module implements MinecraftContext {
          if (setting instanceof CheckboxSetting checkbox && "Авто цвет под тему".equals(checkbox.m_8764())) {
             themeToggle = checkbox;
          }
-         if (setting instanceof ColorSetting) {
+         if (setting instanceof ColorSetting color && !color.hasOwnThemeToggle()) {
             colorCount++;
          }
       }
@@ -387,7 +387,7 @@ public class Module implements MinecraftContext {
          }
          int colorIndex = 0;
          for (Setting<?> setting : var1) {
-            if (setting instanceof ColorSetting color) {
+            if (setting instanceof ColorSetting color && !color.hasOwnThemeToggle()) {
                ThemeColorRole role = colorIndex++ % 2 == 0 ? ThemeColorRole.MAIN : ThemeColorRole.MAIN_TWO;
                CheckboxSetting selectedToggle = themeToggle;
                color.linkToTheme(selectedToggle::m_8768, role);

@@ -7,14 +7,14 @@ import java.util.*;
 /**
  * Versioned append-only samples and atomically replaced models. No Minecraft dependency.
  *
- * <p>Version 3 stores 15 features by default, or 16 if target health is enabled at startup.
- * Older files and files with a different feature count are rejected.
+ * <p>Version 4 stores 22 features.
+ * Model version 5 adds two derived angular velocities without changing recording files.
+ * Model version 6 appends a learned attack decision for New.
  */
 public final class NeuroData {
-    public static final boolean INCLUDE_TARGET_HEALTH = Boolean.getBoolean("skadi.neurov2.includeTargetHealth");
-    public static final int INPUTS = INCLUDE_TARGET_HEALTH ? 16 : 15, OUTPUTS = 2;
-    public static final int MIN_SAMPLES = (int)Math.max(1200L, Math.min(200_000L, Integer.getInteger("skadi.neurov2.minMinutes", 10).longValue() * 1200L)), MAX_SAMPLES = 200_000;
-    private static final int MAGIC = 0x534E4149, VERSION = 3, HEADER_BYTES = 16;
+    public static final int INPUTS = 22, OUTPUTS = 2, MOTION_INPUTS = 24;
+    public static final int MIN_SAMPLES = 16, MAX_SAMPLES = 200_000;
+    private static final int MAGIC = 0x534E4149, VERSION = 4, HEADER_BYTES = 16;
     private static final int SAMPLE_BYTES = INPUTS * 4 + 4 + 4 + 1;
 
     public record Sample(float[] input, float yaw, float pitch, boolean sequenceStart) {
@@ -24,7 +24,34 @@ public final class NeuroData {
         }
     }
 
-    public record Model(NeuroGRU network, int samples, double validationError) {}
+    public record Model(NeuroGRU network, int samples, double validationError, AttackTiming timing) {
+        public Model(NeuroGRU network, int samples, double validationError) {
+            this(network, samples, validationError, null);
+        }
+    }
+
+    /** Frozen linear classifier. Feature order matches train.timing_features. */
+    public static final class AttackTiming {
+        private final double[] weights;
+
+        private AttackTiming(DataInputStream in, int hidden) throws IOException {
+            weights = new double[hidden + 8];
+            for (int i = 0; i < weights.length; i++) {
+                weights[i] = in.readDouble();
+                if (!Double.isFinite(weights[i]) || Math.abs(weights[i]) > 1e6)
+                    throw new IOException("Invalid attack timing weights");
+            }
+        }
+
+        public double score(double[] state, float[] input, int elapsedTicks) {
+            int h = state.length;
+            double sum = 0;
+            for (int i = 0; i < h; i++) sum += weights[i] * state[i];
+            sum += weights[h] * input[11] + weights[h + 1] * input[12];
+            for (int i = 0; i < 4; i++) sum += weights[h + 2 + i] * Math.abs(input[i]);
+            return sum + weights[h + 6] * (Math.clamp(elapsedTicks, 0, 100) / 20.0) + weights[h + 7];
+        }
+    }
 
     private NeuroData() {}
 
@@ -58,7 +85,8 @@ public final class NeuroData {
                                    float targetRadialSpeed, float targetLateralSpeed,
                                    float targetVerticalSpeed, float targetLateralAcceleration,
                                    float attackCharge, boolean airborne, boolean sprinting,
-                                   float hurtTime, float targetHealth) {
+                                   float hurtTime, float targetHealth, float heightDifference, float width, float height,
+                                   boolean targetAirborne, boolean targetSprinting, float playerHealth) {
         float[] values = new float[]{
             wrap(yawError) / 180f,
             clamp(pitchError / 90f, -2, 2),
@@ -74,12 +102,16 @@ public final class NeuroData {
             clamp(attackCharge, 0, 1),
             airborne ? 1f : 0f,
             sprinting ? 1f : 0f,
-            clamp(hurtTime / 10f, 0, 1)
+            clamp(hurtTime / 10f, 0, 1),
+            clamp(targetHealth / 20f, 0, 2),
+            clamp(heightDifference / 8f, -2, 2),
+            clamp(width / 4f, 0, 2),
+            clamp(height / 4f, 0, 2),
+            targetAirborne ? 1f : 0f,
+            targetSprinting ? 1f : 0f,
+            clamp(playerHealth / 20f, 0, 2)
         };
-        if (!INCLUDE_TARGET_HEALTH) return values;
-        float[] expanded = Arrays.copyOf(values, INPUTS);
-        expanded[15] = clamp(targetHealth / 20f, 0, 1);
-        return expanded;
+        return values;
     }
 
     private static float clamp(float value, float min, float max) { return Math.max(min, Math.min(max, value)); }
@@ -90,7 +122,7 @@ public final class NeuroData {
 
     private static void checkHeader(DataInput in) throws IOException {
         if (in.readInt() != MAGIC || in.readInt() != VERSION || in.readInt() != INPUTS || in.readInt() != OUTPUTS)
-            throw new IOException("Несовместимый формат NeuroV2: требуется версия 3 и выбранный набор признаков; запиши данные и обучи модель заново");
+            throw new IOException("Несовместимый формат NeuroV2: требуется версия 4 и 22 признака; запиши данные и обучи модель заново");
     }
 
     /** Preserve known v1 files; unknown or corrupt formats are never moved automatically. */
@@ -187,8 +219,17 @@ public final class NeuroData {
         try {
             try (FileOutputStream stream = new FileOutputStream(temporary.toFile());
                  DataOutputStream out = new DataOutputStream(stream)) {
-                header(out); out.writeInt(model.samples()); out.writeDouble(model.validationError());
-                model.network().write(out); out.flush(); stream.getChannel().force(true);
+                int width = model.network().inputs();
+                if (model.timing() != null && (width != MOTION_INPUTS || model.timing().weights.length != model.network().hidden() + 8))
+                    throw new IOException("Incompatible attack timing weights");
+                if (width == INPUTS) header(out);
+                else if (width == MOTION_INPUTS) {
+                    out.writeInt(MAGIC); out.writeInt(model.timing() == null ? 5 : 6); out.writeInt(width); out.writeInt(OUTPUTS);
+                } else throw new IOException("Unsupported model width");
+                out.writeInt(model.samples()); out.writeDouble(model.validationError());
+                model.network().write(out);
+                if (model.timing() != null) for (double weight : model.timing().weights) out.writeDouble(weight);
+                out.flush(); stream.getChannel().force(true);
             }
             if (isLegacyV1(path)) Files.copy(path, legacyBackupPath(path));
             replace(temporary, path);
@@ -202,14 +243,18 @@ public final class NeuroData {
 
     public static Model loadModel(Path path) throws IOException {
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(path)))) {
-            checkHeader(in);
+            int magic = in.readInt(), version = in.readInt(), width = in.readInt(), outputs = in.readInt();
+            if (magic != MAGIC || outputs != OUTPUTS ||
+                    !((version == VERSION && width == INPUTS) || ((version == 5 || version == 6) && width == MOTION_INPUTS)))
+                throw new IOException("Expected NeuroV2 model v4/22, v5/24 or v6/24");
             int samples = in.readInt(); double error = in.readDouble();
             // NLL is a log-density and can legitimately be negative; only reject garbage.
             if (samples < 1 || samples > MAX_SAMPLES || !Double.isFinite(error) || Math.abs(error) > 1_000)
                 throw new IOException("Повреждены метаданные модели");
-            NeuroGRU network = NeuroGRU.read(in, INPUTS);
+            NeuroGRU network = NeuroGRU.read(in, width);
+            AttackTiming timing = version == 6 ? new AttackTiming(in, network.hidden()) : null;
             if (in.read() != -1) throw new IOException("Лишние данные в файле модели");
-            return new Model(network, samples, error);
+            return new Model(network, samples, error, timing);
         }
     }
 }

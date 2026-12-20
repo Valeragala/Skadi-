@@ -1,0 +1,9 @@
+// Build agent/GuestDriver.java into build/dj/guest-driver.jar, then:
+// gradlew --offline -PbrewerGameTest -I work/verification-sources/doubleJoinVanillaControls/test.gradle runClientGameTest
+allprojects {
+    afterEvaluate {
+        def testRoot = 'work/verification-sources/doubleJoinVanillaControls'
+        sourceSets.gametest.java.setSrcDirs(["$testRoot/java"])
+        sourceSets.gametest.resources.setSrcDirs(["$testRoot/resources"])
+    }
+}

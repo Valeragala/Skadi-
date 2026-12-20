@@ -4,6 +4,7 @@ package dev.dimasik.client.system.world;
 import dev.dimasik.client.DimasikClient;
 import dev.dimasik.client.module.render.Ambience;
 import dev.dimasik.client.module.render.Rain;
+import dev.dimasik.client.module.render.Removals;
 import lombok.Generated;
 
 public final class LevelMixinUtils {
@@ -24,12 +25,7 @@ public final class LevelMixinUtils {
    }
 
    public static boolean m_7706(LivingEntityMixinEvent3.QfQnMomAbf3hjvZP var0) {
-      if (DimasikClient.m_9057() != null && DimasikClient.m_9057().m_9051() != null) {
-         LivingEntityMixinEvent3 var1 = new LivingEntityMixinEvent3(var0);
-         DimasikClient.m_9057().m_9051().m_9708(var1);
-         return var1.m_1581();
-      } else {
-         return false;
-      }
+      // Asked per particle, entity and plant block, so Removals keeps the answers ready.
+      return Removals.removes(var0);
    }
 }

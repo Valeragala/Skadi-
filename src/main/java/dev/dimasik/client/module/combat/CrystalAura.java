@@ -96,6 +96,8 @@ public class CrystalAura extends Module {
    private BlockPos f_16849;
    private CrystalAura.vn5L5yLVImPs8Zmg f_16850;
    private int f_16851;
+   private AimbotEvent.Class_13dQBetjQQOBNsco pendingSync;
+   private int pendingSyncTick = -1;
    private final List<CrystalAuraData> f_16852;
    private BlockPos f_16853;
    private float f_16854;
@@ -309,14 +311,41 @@ public class CrystalAura extends Module {
       return this.f_16828.m_8768();
    }
 
+   // Post-movement: the rotation for the pending action has just been sent. Do NOT send any
+   // action packets here (slot change / place / attack after the flying packet trips Grim "Post").
+   // Remember what the server now knows and act at the start of the next tick, before its flying packet.
    private void m_5788(AimbotEvent.Class_13dQBetjQQOBNsco var1) {
+      if (this.f_16850 != null
+         && f_11537.player != null
+         && this.f_16851 == f_11537.player.tickCount
+         && !var1.m_1581()
+         && this.f_16836.m_1804(this)) {
+         this.f_16851 = -1;
+         this.pendingSync = var1;
+         this.pendingSyncTick = f_11537.player.tickCount;
+      }
+   }
+
+   private void executePendingAction() {
+      AimbotEvent.Class_13dQBetjQQOBNsco var1 = this.pendingSync;
+      int syncTick = this.pendingSyncTick;
+      this.pendingSync = null;
+      this.pendingSyncTick = -1;
+      if (var1 == null || f_11537.player == null) {
+         return;
+      }
+
+      int age = f_11537.player.tickCount - syncTick;
+      if (age < 0 || age > 1) {
+         return;
+      }
+
       if (!DimasikClient.m_9057().m_9049().m_2801().m_3527().m_8895()) {
-         if (this.f_16850 != null && f_11537.player != null && f_11537.level != null && f_11537.gameMode != null && !f_11537.player.isUsingItem()) {
+         if (this.f_16850 != null && f_11537.level != null && f_11537.gameMode != null && !f_11537.player.isUsingItem()) {
             AutoWebTrap var2 = DimasikClient.m_9057().m_9049().m_2801().m_3510();
             if (var2 != null && var2.m_8613()) {
                this.m_5799();
-            } else if (this.f_16851 == f_11537.player.tickCount && !var1.m_1581() && this.f_16836.m_1804(this)) {
-               this.f_16851 = -1;
+            } else {
                CrystalAura.vn5L5yLVImPs8Zmg var3 = this.f_16850;
                int var4 = this.m_5783(var3);
                if (var4 < 0) {
@@ -613,6 +642,7 @@ public class CrystalAura extends Module {
             } else {
                this.m_5797();
                CrystalPlacementUtils.f_24648 = this.f_16833.m_8768();
+               this.executePendingAction();
                List var4 = var3 != null ? List.of(var3) : this.m_5792(this.f_16820.m_8768());
                if (!var4.isEmpty() && !f_11537.player.isUsingItem()) {
                   this.m_5800();
@@ -990,6 +1020,8 @@ public class CrystalAura extends Module {
 
    private void m_5818() {
       this.f_16851 = -1;
+      this.pendingSync = null;
+      this.pendingSyncTick = -1;
       this.f_16850 = null;
       this.m_5798();
       this.f_16837.m_811();

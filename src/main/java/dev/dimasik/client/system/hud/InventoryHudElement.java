@@ -8,6 +8,7 @@ import dev.dimasik.client.system.graphics.TextureSession;
 import dev.dimasik.client.system.inventory.ArmorDurabilityUtils;
 import dev.dimasik.client.system.inventory.ArrowsUtils;
 import dev.dimasik.client.system.inventory.ArrowsUtils2;
+import dev.dimasik.client.system.visual.AmbienceUtils;
 
 
 import dev.dimasik.client.DimasikClient;
@@ -49,7 +50,7 @@ public final class InventoryHudElement extends HudElement {
    private static final float f_16150 = 0.5F;
    private static final String f_16151 = "Инвентарь";
 
-   private void m_5634(AimAssistEvent var1) {
+   void m_5634(AimAssistEvent var1) {
       if (!this.m_5635()) {
          this.m_4012(0.0F);
          this.m_4007(0.0F);
@@ -70,7 +71,7 @@ public final class InventoryHudElement extends HudElement {
 
          try {
             this.drawPanel(var2, var3, var4, var5, f_16142, false);
-            Inventory var9 = f_11537.player.getInventory();
+            Inventory var9 = BotHud.player().getInventory();
 
             for (int var10 = 0; var10 < this.f_16125.length; var10++) {
                int var11 = var10 % 9;
@@ -81,6 +82,13 @@ public final class InventoryHudElement extends HudElement {
                   ArrowsUtils2.m_5199(var13, var14, var7, var7, 2.0F, HudAppearance.AMBER_TRACK);
                } else if (this.usesPrism()) {
                   ArrowsUtils2.m_5199(var13, var14, var7, var7, 3.0F, 0x30A8C5E9);
+               } else if (this.usesVolt()) {
+                  ArrowsUtils2.m_5199(var13, var14, var7, var7, 3.0F, 0x10FFFFFF);
+               } else if (this.usesNebula()) {
+                  ItemStack slot = BotHud.player().getInventory().getItem(9 + var10);
+                  // Filled slots glow faintly in the theme gradient, empty ones stay glassy.
+                  int tint = slot.isEmpty() ? 0x14FFFFFF : AmbienceUtils.m_2306(HudAppearance.nebulaBlend(var11 / 8.0F), 0.22F);
+                  ArrowsUtils2.m_5199(var13, var14, var7, var7, 6.0F, tint);
                }
                ItemStack var15 = var9.getItem(9 + var10);
                boolean var16 = var15 != null && !var15.isEmpty();
@@ -100,6 +108,11 @@ public final class InventoryHudElement extends HudElement {
                   ArrowsUtils2.m_5206(
                      var13 + (var7 - var21) * f_16149, var14 + (var7 - var21) * f_16150, var21, var21, var15, false, this.f_16128[var10]
                   );
+                  String count = Integer.toString(var18);
+                  int fontSize = 9;
+                  float countWidth = ArmorDurabilityUtils.m_9588().m_7383().m_2157(count, fontSize, 0.0F);
+                  ArrowsUtils2.m_5186(ArmorDurabilityUtils.m_9588(), count, var13 + var7 - countWidth - 2.0F,
+                     var14 + var7 - fontSize, fontSize, -1);
                }
             }
          } finally {
@@ -125,7 +138,7 @@ public final class InventoryHudElement extends HudElement {
 
    private boolean m_5635() {
       try {
-         if (f_11537.player != null && f_11537.level != null) {
+         if (BotHud.player() != null) {
             ClientManagerRegistry var1 = DimasikClient.m_9057().m_9049();
             if (var1 != null && var1.m_2808().m_5376()) {
                Hud var2 = var1.m_2801().m_3433();

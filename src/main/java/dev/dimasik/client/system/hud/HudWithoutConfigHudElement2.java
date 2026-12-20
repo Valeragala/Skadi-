@@ -1,5 +1,6 @@
 package dev.dimasik.client.system.hud;
 
+import dev.dimasik.client.system.visual.HudBatch;
 import dev.dimasik.client.system.combat.AimAssistEvent;
 import dev.dimasik.client.system.combat.AimbotComponent5;
 import dev.dimasik.client.system.event.AhEvent2;
@@ -21,6 +22,7 @@ public class HudWithoutConfigHudElement2 extends HudElement {
    private static final String f_30290 = "hud_without_config";
 
    public void m_8449(AimAssistEvent var1) {
+      HudBatch.end();
       ArrowsUtils2.m_5208();
       LootTrackerComponent.m_7739();
       ResourceComponent3.m_3120();

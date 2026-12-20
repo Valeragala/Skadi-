@@ -16,6 +16,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.world.scores.DisplaySlot;
 import org.joml.Matrix4f;
+import org.joml.Vector4f;
 
 public final class ScoreboardHudElement extends HudElement implements HudRenderOption {
    private static final float f_14848 = 22.0F;
@@ -41,6 +42,8 @@ public final class ScoreboardHudElement extends HudElement implements HudRenderO
    private float f_14868;
    private float f_14869;
    private boolean styledHeaderDrawn;
+   private int nebulaHeaderTop;
+   private int nebulaHeaderBottom;
    private static final String f_14870 = "Scoreboard";
    private static final float f_14871 = -1.0F;
    private static final float f_14872 = -1.0F;
@@ -189,11 +192,29 @@ public final class ScoreboardHudElement extends HudElement implements HudRenderO
 
    public boolean drawStyledFill(GuiGraphicsExtractor graphics, int left, int top, int right, int bottom) {
       HudAppearance.Style style = this.appearanceStyle();
-      if (!this.f_14854 || style == HudAppearance.Style.CLASSIC) {
+      if (!this.f_14854 || (style == HudAppearance.Style.CLASSIC && !HudAppearance.hasShader())) {
          return false;
       }
       boolean header = !this.styledHeaderDrawn;
       this.styledHeaderDrawn = true;
+      if (HudAppearance.hasShader() || style == HudAppearance.Style.NEBULA) {
+         // The title and body arrive separately. Paint one continuous background.
+         if (header) {
+            this.nebulaHeaderTop = top;
+            this.nebulaHeaderBottom = bottom;
+         } else {
+            this.drawScoreCard(left, this.nebulaHeaderTop, right, this.nebulaHeaderBottom, bottom, style);
+         }
+         return true;
+      }
+      if (style == HudAppearance.Style.VOLT) {
+         graphics.fill(left, top, right, bottom, header ? 0xF21D201E : 0xEE0F110F);
+         if (header) {
+            graphics.fill(left, bottom - 1, right, bottom, 0x66000000);
+            graphics.fill(left + 3, top + (bottom - top) / 2 - 1, left + 5, top + (bottom - top) / 2 + 1, HudAppearance.VOLT_ACCENT);
+         }
+         return true;
+      }
       if (style == HudAppearance.Style.AMBER) {
          graphics.fill(left, top, right, bottom, 0xF61B1E21);
          graphics.fill(left, top, left + 1, bottom, 0xFF44423D);
@@ -210,6 +231,48 @@ public final class ScoreboardHudElement extends HudElement implements HudRenderO
          graphics.fillGradient(left, top, left + 1, bottom, HudAppearance.highlight(), 0x703C516A);
       }
       return true;
+   }
+
+   /** Full Nebula card behind the sidebar: animated shader panel, a gradient title pill and a glowing divider. */
+   private void drawScoreCard(int left, int top, int right, int titleBottom, int bottom, HudAppearance.Style style) {
+      float scale = Math.max(1.0F, Minecraft.getInstance().getWindow().getGuiScale());
+      float shiftX = this.f_14855 ? this.f_14868 : 0.0F;
+      float shiftY = this.f_14855 ? this.f_14869 : 0.0F;
+      float pad = 3.0F * scale;
+      float x = (left + shiftX) * scale - pad;
+      float y = (top + shiftY) * scale - pad;
+      float width = (right - left) * scale + pad * 2.0F;
+      float height = (bottom - top) * scale + pad * 2.0F;
+      float titleTop = (top + shiftY) * scale - 1.0F * scale;
+      float titleHeight = (titleBottom - top) * scale + 0.5F * scale;
+      int primary = HudAppearance.nebulaPrimary();
+      int secondary = HudAppearance.nebulaSecondary();
+      AimbotComponent5.m_4814(new Matrix4f());
+      if (style != HudAppearance.Style.NEBULA) {
+         style.drawPanel(x, y, width, height, 5.0F * scale, false);
+         ArrowsUtils2.flushHudBatch();
+         return;
+      }
+      HudAppearance.drawNebula(x, y, width, height, 9.0F * scale, 1.0F);
+      // Title pill washed with the theme gradient (corners: bottom-left, bottom-right, top-right, top-left).
+      float pillX = x + 2.0F * scale;
+      float pillWidth = width - 4.0F * scale;
+      int washFrom = AmbienceUtils.m_2306(primary, 0.34F);
+      int washTo = AmbienceUtils.m_2306(secondary, 0.20F);
+      ArrowsUtils2.m_5220(pillX, titleTop, pillWidth, titleHeight, new Vector4f(6.0F * scale),
+         new org.joml.Vector4i(washFrom, washTo, washTo, washFrom));
+      ArrowsUtils2.m_5199(pillX + 6.0F * scale, titleTop, pillWidth - 12.0F * scale, 1.0F * scale, 0.5F * scale, 0x30FFFFFF);
+      // Glowing divider on the seam between the title and the lines, clear of the text on both sides.
+      float dividerY = (titleBottom + shiftY) * scale;
+      float dividerX = x + 8.0F * scale;
+      float dividerWidth = width - 16.0F * scale;
+      int glowFrom = AmbienceUtils.m_2306(primary, 0.28F);
+      int glowTo = AmbienceUtils.m_2306(secondary, 0.28F);
+      ArrowsUtils2.m_5220(dividerX, dividerY - 1.0F * scale, dividerWidth, 3.0F * scale, new Vector4f(1.5F * scale),
+         new org.joml.Vector4i(glowFrom, glowTo, glowTo, glowFrom));
+      ArrowsUtils2.m_5220(dividerX, dividerY, dividerWidth, 1.0F * scale, new Vector4f(0.5F * scale),
+         new org.joml.Vector4i(primary, secondary, secondary, primary));
+      ArrowsUtils2.flushHudBatch();
    }
 
    private static boolean hudEnabled() {

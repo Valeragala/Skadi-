@@ -1,5 +1,6 @@
 package dev.dimasik.client.system.world;
 
+import dev.dimasik.client.system.basefinder.BaseScanner.SeenEntity;
 import dev.dimasik.client.system.combat.AimAssistEvent;
 import dev.dimasik.client.system.combat.AimAssistUtils2;
 import dev.dimasik.client.system.combat.AimbotComponent5;
@@ -22,9 +23,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Collection;
+import java.util.function.BiPredicate;
+import java.util.function.Consumer;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector2f;
@@ -32,6 +38,19 @@ import org.joml.Vector2f;
 public final class WaypointManager implements MinecraftContext {
    private static final WaypointManager f_1312 = new WaypointManager();
    private final List<WaypointEntry> f_1313 = new ArrayList<>();
+   private record MarkerBounds(float left, float top, float right, float bottom) {
+      boolean intersects(MarkerBounds other) {
+         return left < other.right && right > other.left && top < other.bottom && bottom > other.top;
+      }
+   }
+   private final BaseMarkerClusters baseFinderMarkers = new BaseMarkerClusters();
+   private List<BaseMarkerClusters.Cluster> rankedBaseMarkers = List.of();
+   private List<SeenEntity> baseFinderEntities = List.of();
+   private long nextBaseMarkerSort;
+   private int baseFinderMarkerLimit = 12;
+   private int baseFinderMarkerRange = 256;
+   private int baseFinderRendered;
+   private ClientLevel baseFinderLevel;
    private final Gson f_1314 = new GsonBuilder().setPrettyPrinting().create();
    private final Path f_1315;
    private final AhEvent2<AimAssistEvent> f_1316;
@@ -83,9 +102,98 @@ public final class WaypointManager implements MinecraftContext {
       }
    }
 
+   /** Temporary findings belong to the loaded world and do not alter saved user waypoints. */
+   public void addBaseFinderMarker(ClientLevel level, BlockPos pos, String name, int tier) {
+      if (level == null) return;
+      if (baseFinderLevel != level) {
+         baseFinderMarkers.clear();
+         baseFinderEntities = List.of();
+         rankedBaseMarkers = List.of();
+         nextBaseMarkerSort = 0;
+         baseFinderLevel = level;
+      }
+      baseFinderMarkers.add(pos, name, tier);
+   }
+
+   public void setBaseFinderEntities(ClientLevel level, List<SeenEntity> entities) {
+      if (level != baseFinderLevel) {
+         baseFinderMarkers.clear();
+         rankedBaseMarkers = List.of();
+         nextBaseMarkerSort = 0;
+         baseFinderLevel = level;
+      }
+      baseFinderEntities = List.copyOf(entities);
+   }
+
+   public void setBaseFinderMarkerLimit(int limit) {
+      baseFinderMarkerLimit = Math.clamp(limit, 1, 40);
+   }
+
+   public void setBaseFinderMarkerRange(int range) {
+      baseFinderMarkerRange = Math.clamp(range, 10, 256);
+   }
+
+   public void clearBaseFinderMarkers() {
+      baseFinderMarkers.clear();
+      baseFinderEntities = List.of();
+      rankedBaseMarkers = List.of();
+      nextBaseMarkerSort = 0;
+      baseFinderRendered = 0;
+      baseFinderLevel = null;
+   }
+
+   public void refreshBaseFinderMarkers(ClientLevel level, Collection<BlockPos> changed, int budget,
+                                        BiPredicate<BlockPos, String> valid, Consumer<BlockPos> invalidated) {
+      if (baseFinderLevel == level && baseFinderMarkers.reconcile(changed, budget, valid, invalidated)) {
+         rankedBaseMarkers = List.of();
+         nextBaseMarkerSort = 0;
+      }
+   }
+
+   public List<WaypointEntry> baseFinderMarkers(ClientLevel level) {
+      if (level != baseFinderLevel) return List.of();
+      var markers = new ArrayList<>(baseFinderMarkers.clusters().stream().map(BaseMarkerClusters.Cluster::waypoint).toList());
+      for (SeenEntity entity : baseFinderEntities) {
+         if (!entity.entity().isRemoved()) markers.add(new WaypointEntry(entity.name(), entity.entity().blockPosition()));
+      }
+      return List.copyOf(markers);
+   }
+
    private void m_1265(AimAssistEvent var1) {
-      if (!UiRenderUtils.m_2883() && f_11537.player != null && f_11537.level != null && !this.f_1313.isEmpty()) {
+      baseFinderRendered = 0;
+      if (!UiRenderUtils.m_2883() && f_11537.player != null && f_11537.level != null) {
          for (WaypointEntry var3 : this.f_1313) {
+            drawWaypoint(var3, null);
+         }
+         if (f_11537.level == baseFinderLevel) {
+            long now = System.currentTimeMillis();
+            if (now >= nextBaseMarkerSort) {
+               Vec3 playerPos = f_11537.player.position();
+               rankedBaseMarkers = baseFinderMarkers.clusters().stream()
+                  .filter(marker -> playerPos.distanceToSqr(Vec3.atCenterOf(marker.waypoint().pos()))
+                     <= (double)baseFinderMarkerRange * baseFinderMarkerRange)
+                  .sorted(Comparator.comparingInt(BaseMarkerClusters.Cluster::tier).reversed()
+                     .thenComparingDouble(marker -> playerPos.distanceToSqr(Vec3.atCenterOf(marker.waypoint().pos()))))
+                  .toList();
+               nextBaseMarkerSort = now + 500;
+            }
+            List<MarkerBounds> occupied = new ArrayList<>(baseFinderMarkerLimit);
+            for (SeenEntity entity : baseFinderEntities.stream().sorted(Comparator.comparingInt(SeenEntity::tier).reversed()).toList()) {
+               if (occupied.size() >= baseFinderMarkerLimit) break;
+               if (!entity.entity().isRemoved() && f_11537.player.distanceToSqr(entity.entity()) <= (double)baseFinderMarkerRange * baseFinderMarkerRange)
+                  drawWaypoint(new WaypointEntry(entity.name(), entity.entity().blockPosition()), occupied);
+            }
+            for (BaseMarkerClusters.Cluster marker : rankedBaseMarkers) {
+               if (occupied.size() >= baseFinderMarkerLimit) break;
+               if (!marker.active()) continue;
+               drawWaypoint(marker.waypoint(), occupied);
+            }
+            baseFinderRendered = occupied.size();
+         }
+      }
+   }
+
+   private void drawWaypoint(WaypointEntry var3, List<MarkerBounds> occupied) {
             Vec3 var4 = Vec3.atCenterOf(var3.pos());
             Vector2f var5 = AimAssistUtils2.m_2690(var4);
             if (var5 != null) {
@@ -100,6 +208,11 @@ public final class WaypointManager implements MinecraftContext {
                float var15 = f_1325;
                float var16 = var5.x - var14 * f_1326;
                float var17 = var5.y - var15 * f_1327;
+               if (occupied != null) {
+                  MarkerBounds bounds = new MarkerBounds(var16 - 4, var17 - 4, var16 + var14 + 4, var17 + var15 + 4);
+                  if (occupied.stream().anyMatch(bounds::intersects)) return;
+                  occupied.add(bounds);
+               }
                AimbotComponent5.m_4848(var16, var17, var14, var15, f_1328);
                float var18 = var16 + f_1329;
                AimbotComponent5.m_4866(
@@ -119,8 +232,6 @@ public final class WaypointManager implements MinecraftContext {
                   AmbienceUtils.m_2306(ThemeEditor.m_3820(ThemeColorRole.MAIN), f_1337)
                );
             }
-         }
-      }
    }
 
    public WaypointManager() {

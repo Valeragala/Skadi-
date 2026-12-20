@@ -132,7 +132,7 @@ public class KeybindComponent extends AutoJoinerProfile {
                   }
 
                   if (var1.m_2117() == 344) {
-                     f_11537.gui.setScreen(DimasikClient.m_9057().m_9053().m_2276());
+                     f_11537.gui.setScreen(DimasikClient.m_9057().m_9053().activeClickGui());
                   }
                }
             }

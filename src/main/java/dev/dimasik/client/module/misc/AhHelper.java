@@ -60,6 +60,10 @@ public final class AhHelper extends Module {
    private Map<Integer, Integer> auctionPriceColors = Map.of();
    private Set<Integer> f_16035;
    private AbstractContainerScreen<?> highlightedAuction;
+   private Map<Integer, String> priceTags = Map.of();
+   private AbstractContainerScreen<?> analyzedScreen;
+   private final List<ItemStack> analyzedStacks = new ArrayList<>();
+   private int analyzedSettingsKey;
    private long f_16036;
    private long f_16037;
    private static final String f_16038 = "AhHelper";
@@ -109,10 +113,49 @@ public final class AhHelper extends Module {
    private static final String CMD_MARKET = "market search ";
    private static final Pattern NUMBER_PATTERN = Pattern.compile("\\d(?:[\\d,.]*\\d)?");
 
+   /** Аналіз аукціону дорогий (регулярки по лору кожного слота), тому робимо його лише коли змінились предмети, екран або налаштування. */
+   private boolean auctionChanged(AbstractContainerScreen<?> screen, List<Slot> lots) {
+      int settingsKey = this.settingsKey();
+      boolean changed = screen != this.analyzedScreen || settingsKey != this.analyzedSettingsKey || lots.size() != this.analyzedStacks.size();
+      for (int i = 0; !changed && i < lots.size(); i++) {
+         changed = lots.get(i).getItem() != this.analyzedStacks.get(i);
+      }
+      if (changed) {
+         this.analyzedScreen = screen;
+         this.analyzedSettingsKey = settingsKey;
+         this.analyzedStacks.clear();
+         for (Slot slot : lots) this.analyzedStacks.add(slot.getItem());
+      }
+      return changed;
+   }
+
+   private int settingsKey() {
+      return java.util.Objects.hash(this.isHolyWorld(), this.f_16028.m_8768(), this.f_16029.m_8768(), this.f_16030.m_8768(),
+              this.priceSeparator.m_8768(), this.holyFeatures.settingsKey());
+   }
+
+   private void clearAuctionState() {
+      this.highlightedAuction = null;
+      this.auctionPriceColors = Map.of();
+      this.f_16035 = Set.of();
+      this.priceTags = Map.of();
+      this.analyzedScreen = null;
+      this.analyzedStacks.clear();
+   }
+
    private void m_5588() {
-      if (f_11537.gui.screen() instanceof AbstractContainerScreen var1 && m_5603(var1)) {
-         this.highlightedAuction = var1;
-         List<Slot> var6 = this.m_5604(var1);
+      if (!(f_11537.gui.screen() instanceof AbstractContainerScreen<?> screen)) {
+         if (this.analyzedScreen != null) this.clearAuctionState();
+         return;
+      }
+      List<Slot> lots = this.m_5604(screen);
+      if (!this.auctionChanged(screen, lots)) return;
+      this.analyzeAuction(screen, lots);
+   }
+
+   private void analyzeAuction(AbstractContainerScreen<?> screen, List<Slot> var6) {
+      if (m_5603(screen)) {
+         this.highlightedAuction = screen;
          if (this.f_16028.m_8768() && !this.isHolyWorld()) {
             Map<AuctionItemKey, Double> minimumPrices = new HashMap<>();
             for (Slot slot : var6) {
@@ -159,6 +202,15 @@ public final class AhHelper extends Module {
             this.f_16035 = Set.of();
          }
 
+         Map<Integer, String> tags = new HashMap<>();
+         for (Slot slot : var6) {
+            if (slot.hasItem() && (this.auctionPriceColors.containsKey(slot.index) || this.f_16035.contains(slot.index))) {
+               String tag = priceTag(slot.getItem());
+               if (!tag.isEmpty()) tags.put(slot.index, tag);
+            }
+         }
+         this.priceTags = Map.copyOf(tags);
+
          if (this.f_16030.m_8768() && !this.isHolyWorld()) {
             for (Slot var4 : var6) {
                ItemStack var5 = var4.getItem();
@@ -179,6 +231,7 @@ public final class AhHelper extends Module {
          this.highlightedAuction = null;
          this.auctionPriceColors = Map.of();
          this.f_16035 = Set.of();
+         this.priceTags = Map.of();
       }
    }
 
@@ -239,11 +292,11 @@ public final class AhHelper extends Module {
       AimbotComponent5.m_4864(255.0F);
       try {
          for (Slot slot : this.m_5604(screen)) {
+            String price = this.priceTags.get(slot.index);
+            if (price == null || !slot.hasItem()) continue;
             boolean cheapest = m_5594(slot.index);
             boolean unitCheapest = m_5601(slot.index);
-            if ((!cheapest && !unitCheapest) || !slot.hasItem()) continue;
-            String price = priceTag(slot.getItem());
-            if (price.isEmpty()) continue;
+            if (!cheapest && !unitCheapest) continue;
             int color = cheapest ? 0xff000000 | (auctionHighlightColor(slot.index) & 0x00ffffff) : 0xff4be1ae;
             float left = (layout.ahHelperLeft() + slot.x - 1.0F) * scaleX;
             float top = (layout.ahHelperTop() + slot.y - 1.0F) * scaleY;
@@ -433,7 +486,7 @@ public final class AhHelper extends Module {
 
    public static List<Component> formatAuctionTooltip(List<Component> lines) {
       if (f_16026 == null || !f_16026.m_776() || !f_16026.priceSeparator.m_8768()
-              || f_16026.isHolyWorld() || !(f_11537.gui.screen() instanceof AbstractContainerScreen<?> screen) || !m_5603(screen)) {
+              || f_16026.isHolyWorld() || f_16026.highlightedAuction == null || f_11537.gui.screen() != f_16026.highlightedAuction) {
          return lines;
       }
       return AuctionPriceFormatter.formatLines(lines);
@@ -469,7 +522,7 @@ public final class AhHelper extends Module {
    public boolean isHolyWorld() { return this.serverMode != null && this.serverMode.m_7568("HolyWorld"); }
 
    @Override public void m_778() { this.holyFeatures.reset(); }
-   @Override public void m_732() { this.holyFeatures.reset(); this.highlightedAuction = null; this.auctionPriceColors = Map.of(); this.f_16035 = Set.of(); }
+   @Override public void m_732() { this.holyFeatures.reset(); this.clearAuctionState(); }
 
    @Override
    public void m_791(com.google.gson.JsonObject config) {

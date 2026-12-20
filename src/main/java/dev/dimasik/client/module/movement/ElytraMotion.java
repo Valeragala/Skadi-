@@ -29,6 +29,11 @@ public class ElytraMotion extends Module {
    private void m_7531(ElytraMotionEvent var1) {
       LivingEntity var2 = DimasikClient.m_9057().m_9049().m_2801().m_3576().m_1114();
       ElytraTarget var3 = DimasikClient.m_9057().m_9049().m_2801().m_3574();
+      if (var3.usesVanillaFlight()) {
+         // Не тормозим возле цели и не возвращаем скорость в её сторону, пока Elytra resolver отлетает.
+         this.f_25273 = null;
+         return;
+      }
       if (var2 != null
          && f_11537.player.isFallFlying()
          && f_11537.player.getEyePosition().distanceTo(var2.getBoundingBox().getCenter().add(0.0, (var2.getY() - var2.yo) * f_25282, 0.0))

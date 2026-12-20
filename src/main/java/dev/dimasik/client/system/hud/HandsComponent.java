@@ -18,6 +18,7 @@ import com.mojang.blaze3d.systems.GpuDevice;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
+import dev.dimasik.client.module.misc.Optimization;
 import dev.dimasik.client.module.render.Hands;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -38,6 +39,9 @@ public final class HandsComponent {
    private final RenderPipeline[] f_14925 = new RenderPipeline[8];
    private final RenderPipeline f_14926;
    private final RenderPipeline f_14927;
+   private final RenderPipeline fastMask = m_5307("hands_half", true, false);
+   private final RenderPipeline fastScene = m_5307("hands_half", false, false);
+   private final RenderPipeline fastColor = m_5301("hands_half", GpuFormat.RGBA16_FLOAT, false);
    private final RenderPipeline f_14928;
    private final RenderPipeline f_14929;
    private final RenderPipeline f_14930;
@@ -402,7 +406,11 @@ public final class HandsComponent {
          if (var6 != null && var9 == 0) {
             this.m_5325(var6, var12, var7);
          } else {
-            this.m_5298(var8, var12, var2.f_14911 ? this.f_14929 : (var2 == this.f_14951 ? this.f_14934 : this.f_14928), null, var7);
+            // At exactly 2:1 a linear sample lands at the midpoint of the four source texels.
+            boolean half = Optimization.optimizeVisuals() && var8.width == 2 * var10 && var8.height == 2 * var11;
+            RenderPipeline downsample = var2.f_14911 ? (half ? fastMask : f_14929)
+               : var2 == f_14951 ? (half ? fastColor : f_14934) : (half ? fastScene : f_14928);
+            this.m_5298(var8, var12, downsample, null, var7);
          }
 
          var8 = var12;

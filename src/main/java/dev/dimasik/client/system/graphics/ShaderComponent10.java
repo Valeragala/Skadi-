@@ -1,6 +1,7 @@
 package dev.dimasik.client.system.graphics;
 
 import dev.dimasik.client.system.core.MinecraftContext;
+import dev.dimasik.client.system.graphics.skadi.SkadiSurface;
 import dev.dimasik.client.system.visual.AmbienceComponent;
 import dev.dimasik.client.system.visual.AmbienceUtils2;
 import dev.dimasik.client.system.visual.HitEffectUtils;
@@ -22,6 +23,8 @@ import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.systems.RenderSystem.AutoStorageIndexBuffer;
 import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
@@ -103,10 +106,11 @@ public final class ShaderComponent10 implements MinecraftContext {
 
    public void m_8868(RenderTarget var1, float var2) {
       if (!(var2 <= 0.0F)) {
-         RenderTarget var3 = f_11537.gameRenderer.mainRenderTarget();
-         if (var3 != null && var3.getColorTextureView() != null && var1 != null && var1.getColorTextureView() != null) {
-            this.m_8875(var3.width, var3.height, false);
-            this.m_8872(var1, var3, var2, RenderSystem.getDevice().createCommandEncoder());
+         if (SkadiSurface.colorTexture() != null && SkadiSurface.colorView() != null
+            && var1 != null && var1.getColorTextureView() != null && SkadiSurface.width() > 0 && SkadiSurface.height() > 0) {
+            this.m_8875(SkadiSurface.width(), SkadiSurface.height(), false);
+            this.m_8872(var1, SkadiSurface.colorTexture(), SkadiSurface.colorView(), SkadiSurface.width(), SkadiSurface.height(),
+               var2, RenderSystem.getDevice().createCommandEncoder());
          }
       }
    }
@@ -115,9 +119,12 @@ public final class ShaderComponent10 implements MinecraftContext {
    }
 
    private void m_8869(GpuBufferSlice var1, GpuBuffer var2, IndexType var3, int var4, float var5, PrimitiveTopology var6) {
-      RenderTarget var7 = f_11537.gameRenderer.mainRenderTarget();
-      if (var7 != null && var7.getColorTextureView() != null && var4 > 0 && !(var5 <= 0.0F)) {
-         this.m_8875(var7.width, var7.height, true);
+      GpuTexture var7 = SkadiSurface.colorTexture();
+      GpuTextureView colorView = SkadiSurface.colorView();
+      int width = SkadiSurface.width();
+      int height = SkadiSurface.height();
+      if (var7 != null && colorView != null && width > 0 && height > 0 && var4 > 0 && !(var5 <= 0.0F)) {
+         this.m_8875(width, height, true);
          CommandEncoder var8 = RenderSystem.getDevice().createCommandEncoder();
          RenderPass var9 = var8.createRenderPass(() -> f_31844, this.f_31834.getColorTextureView(), Optional.of(new Vector4f(0.0F)));
 
@@ -143,7 +150,7 @@ public final class ShaderComponent10 implements MinecraftContext {
             var9.close();
          }
 
-         this.m_8872(this.f_31834, var7, var5, var8);
+         this.m_8872(this.f_31834, var7, colorView, width, height, var5, var8);
       }
    }
 
@@ -151,14 +158,15 @@ public final class ShaderComponent10 implements MinecraftContext {
       this.m_8869(var1.slice(), var2, var3, var4, var5, var6);
    }
 
-   private void m_8872(RenderTarget var1, RenderTarget var2, float var3, CommandEncoder var4) {
-      var4.copyTextureToTexture(var2.getColorTexture(), this.f_31835.getColorTexture(), 0, 0, 0, 0, 0, var2.width, var2.height);
+   private void m_8872(RenderTarget var1, GpuTexture color, GpuTextureView colorView, int width, int height,
+                       float var3, CommandEncoder var4) {
+      var4.copyTextureToTexture(color, this.f_31835.getColorTexture(), 0, 0, 0, 0, 0, width, height);
       MemoryStack var5 = MemoryStack.stackPush();
 
       try {
          ByteBuffer var6 = Std140Builder.onStack(var5, 16).putFloat(var3).align(16).get();
          GpuBufferSlice var7 = HitEffectUtils.m_2945(var6);
-         RenderPass var8 = var4.createRenderPass(() -> f_31843, var2.getColorTextureView(), Optional.empty());
+         RenderPass var8 = var4.createRenderPass(() -> f_31843, colorView, Optional.empty());
 
          try {
             var8.setPipeline(f_31833);

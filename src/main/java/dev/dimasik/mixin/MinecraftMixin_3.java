@@ -6,8 +6,8 @@ import dev.dimasik.client.DimasikClient;
 import dev.dimasik.client.module.combat.CrystalAura;
 import dev.dimasik.client.module.misc.OpenWalls;
 import dev.dimasik.client.module.misc.PvpSafe;
+import dev.dimasik.client.system.bot.gui.BotControlScreen;
 import dev.dimasik.client.system.combat.AutoExplosionEvent;
-import dev.dimasik.client.system.core.MinecraftStartupUtils;
 import dev.dimasik.client.system.core.MinecraftLifecycleState;
 import dev.dimasik.client.system.event.FastBreakEvent;
 import dev.dimasik.client.system.aura.AuraEvent;
@@ -56,7 +56,7 @@ public class MinecraftMixin_3 {
    @Inject(method = "updateTitle", at = @At("HEAD"), cancellable = true)
    private void dimasik$unhookWindowTitle(CallbackInfo var1) {
       if (true) {
-         Minecraft.getInstance().getWindow().setTitle("Skadi Client Recode");
+         Minecraft.getInstance().getWindow().setTitle("Skadi Recode");
          var1.cancel();
       }
    }
@@ -66,11 +66,28 @@ public class MinecraftMixin_3 {
       DimasikClient.m_9057().m_9051().m_9708(new AirStuckEvent2());
    }
 
+   // The host may be unfocused while PC 2 is driving. Opening the pause screen
+   // releases its key mappings and can pause an integrated world altogether.
+   @Inject(method = "pauseIfInactive", at = @At("HEAD"), cancellable = true)
+   private void doubleJoinKeepHostRunning(CallbackInfo callback) {
+      if (dev.dimasik.client.module.misc.DoubleJoin.blockLocal()) callback.cancel();
+   }
+
    @Inject(method = "runTick", at = @At("HEAD"))
    private void render(boolean var1, CallbackInfo var2) {
       if (Minecraft.getInstance().player != null) {
          this.frame$60.m_1203(60, () -> DimasikClient.m_9057().m_9051().m_9708(new AiAimbotEvent()));
          this.frame$240.m_1203(240, () -> DimasikClient.m_9057().m_9051().m_9708(new AuraEvent()));
+      }
+   }
+
+   // An out-of-range target without a foreground wall is a MISS, so useItemOn won't run.
+   @Inject(method = "startUseItem", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/InteractionHand;values()[Lnet/minecraft/world/InteractionHand;"), cancellable = true)
+   private void skadi$swapErida(CallbackInfo callback) {
+      Minecraft mc = (Minecraft)(Object)this;
+      if (mc.hitResult != null && mc.hitResult.getType() != Type.ENTITY
+         && DimasikClient.m_9057().m_9049().m_2801().m_3522().trySwapErida(mc.player)) {
+         callback.cancel();
       }
    }
 
@@ -86,9 +103,7 @@ public class MinecraftMixin_3 {
    ) {
       OpenWalls var6 = DimasikClient.m_9057().m_9049().m_2801().m_3522();
       if (var6.m_776() && !var2.getItemInHand(var3).is(Items.EXPERIENCE_BOTTLE)) {
-         BlockHitResult var7 = MinecraftStartupUtils.m_888(
-            var2, var2.blockInteractionRange(), var1x -> var6.m_5441().stream().anyMatch(var1xx -> var1xx.isInstance(var1x))
-         );
+         BlockHitResult var7 = var6.trace(var2, var2.blockInteractionRange());
          if (var7.getType() == Type.BLOCK) {
             InteractionResult var8 = (InteractionResult)var5.call(new Object[]{var1, var2, var3, var7});
             return InteractionResult.SUCCESS;
@@ -102,6 +117,10 @@ public class MinecraftMixin_3 {
 
    @Inject(method = "continueAttack", at = @At("HEAD"), cancellable = true)
    private void retainCrystalMining(boolean var1, CallbackInfo var2) {
+      if (dev.dimasik.client.module.misc.DoubleJoin.blockLocal()) {
+         var2.cancel();
+         return;
+      }
       if (DimasikClient.m_9057().m_9049().m_2801().m_3479().isUsingBoundItem()) {
          var2.cancel();
          return;
@@ -125,8 +144,9 @@ public class MinecraftMixin_3 {
    @WrapOperation(method = "continueAttack", at = @At(value = "INVOKE",
       target = "Lnet/minecraft/client/multiplayer/MultiPlayerGameMode;stopDestroyBlock()V"))
    private void skadi$keepAutoMineProgress(MultiPlayerGameMode mode, Operation<Void> original) {
-      var miner = DimasikClient.m_9057().m_9049().m_2801().getAutoMineFT();
-      if (!miner.m_776() || !miner.ownsDig(mode)) {
+      var modules = DimasikClient.m_9057().m_9049().m_2801();
+      var miner = modules.getAutoMineFT();
+      if ((!miner.m_776() || !miner.ownsDig(mode)) && !modules.getAncientFarm().ownsDig(mode)) {
          original.call(mode);
       }
    }
@@ -164,6 +184,11 @@ public class MinecraftMixin_3 {
             && DimasikClient.m_9057().m_9049().m_2801().m_3460().m_776()
          ? false
          : var3;
+   }
+
+   @Inject(method = "handleKeybinds", at = @At("HEAD"), cancellable = true)
+   private void reserveKeybindsForBot(CallbackInfo callback) {
+      if (BotControlScreen.isControlContextActive()) callback.cancel();
    }
 
    @Inject(

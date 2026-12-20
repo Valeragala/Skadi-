@@ -29,6 +29,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ClientPacketListener.class)
 public class ClientPacketListenerMixin {
+   @Inject(method = {"handleLogin", "handleRespawn"}, at = @At("RETURN"))
+   private void doubleJoinWorldApplied(@org.spongepowered.asm.mixin.injection.Coerce net.minecraft.network.protocol.Packet<?> packet, CallbackInfo ci) {
+      var listener = (ClientPacketListener)(Object)this;
+      ((dev.dimasik.client.system.doublejoin.MirrorState.Source)listener.getConnection()).doubleJoinState().applied(packet);
+   }
+
    @Inject(method = "handleContainerContent", at = @At("TAIL"))
    private void dimasik$onAuctionContent(ClientboundContainerSetContentPacket packet, CallbackInfo ci) {
       if (packet.items().size() == 54 + 36) {

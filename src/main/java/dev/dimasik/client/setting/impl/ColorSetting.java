@@ -11,6 +11,17 @@ public class ColorSetting extends Setting<Integer> {
    private final boolean f_6409;
    private BooleanSupplier themeEnabled;
    private ThemeColorRole themeRole;
+   private boolean ownThemeToggle;
+
+   /** For a module that decides itself when the theme color replaces this one, so no automatic toggle hides it. */
+   public ColorSetting ownThemeToggle() {
+      this.ownThemeToggle = true;
+      return this;
+   }
+
+   public boolean hasOwnThemeToggle() {
+      return this.ownThemeToggle;
+   }
 
    public void linkToTheme(BooleanSupplier enabled, ThemeColorRole role) {
       BooleanSupplier originalVisibility = this.m_8766();

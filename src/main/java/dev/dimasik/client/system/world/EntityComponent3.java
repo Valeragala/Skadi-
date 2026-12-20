@@ -24,7 +24,7 @@ import dev.dimasik.client.setting.impl.CheckboxSetting;
 import dev.dimasik.client.setting.impl.ColorSetting;
 import dev.dimasik.client.setting.impl.MultiChoiceSetting;
 import dev.dimasik.client.setting.impl.SliderSetting;
-import dev.dimasik.client.ui.screen.Screen_8;
+import dev.dimasik.client.ui.screen.ClickGuiHost;
 import java.util.ArrayList;
 import java.util.UUID;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -65,7 +65,7 @@ public final class EntityComponent3 implements MinecraftContext {
    private static final float f_4604 = 12.0F;
    private static final float f_4605 = 5.0F;
    private static final float f_4606 = 26.0F;
-   private final Screen_8 f_4607;
+   private final ClickGuiHost f_4607;
    private final BoundedAnimation f_4608;
    private final BoundedAnimation f_4609;
    private final BoundedAnimation f_4610;
@@ -581,7 +581,7 @@ public final class EntityComponent3 implements MinecraftContext {
       }
    }
 
-   public EntityComponent3(Screen_8 var1) {
+   public EntityComponent3(ClickGuiHost var1) {
       this.f_4608 = new BoundedAnimation(1.0F, f_4638, ArrowsUtils.f_19110);
       this.f_4609 = new BoundedAnimation(0.0F, f_4639, ArrowsUtils.f_19100);
       this.f_4610 = new BoundedAnimation(0.0F, f_4640, ArrowsUtils.f_19100);

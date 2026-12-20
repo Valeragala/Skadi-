@@ -49,6 +49,8 @@ layout(std140) uniform AtmosphereUniforms {
 #define uSnowSize WeatherControls.y
 #define uFogStrength WeatherControls.z
 #define uSurfaceCoverage WeatherControls.w
+// 1 when the Optimization module asks for shorter ray marches.
+#define uLight SeasonalControls.w
 
 vec3 hash3(vec3 p) {
     p = vec3(dot(p, vec3(127.1,311.7,74.7)), dot(p,vec3(269.5,183.3,246.1)), dot(p,vec3(113.5,271.9,124.6)));
@@ -306,7 +308,7 @@ void intersectSnow(vec3 offset, vec3 ray, vec3 axes, float pixel, float depthLim
 // crystal rotates independently, and its entire filtered shape stays in its cell.
 vec4 snowfall(vec3 ray, float sceneDistance, float angularPixel) {
     const float cellSize = 1.55;
-    float farDistance = min(TerrainInfo.w, 38.0);
+    float farDistance = min(TerrainInfo.w, 38.0) * (uLight > .5 ? .75 : 1.0);
     if (farDistance <= 0.0 || sceneDistance <= .45) return vec4(0.0);
     float time = uTime;
     vec3 drift = vec3(uWind * (.55 * time + .75 * sin(time * .23)), -.90 * time,
@@ -417,7 +419,7 @@ vec4 particleLayer(vec3 ray, float sceneDistance, float angularPixel, int layer)
     vec3 next = (cell - origin + step(vec3(0.0), ray)) / safeRay;
     vec4 result = vec4(0.0);
     float entry = 0.0;
-    float farDistance = min(layer == 0 ? 26.0 : 52.0, snow ? TerrainInfo.w : 52.0);
+    float farDistance = min(layer == 0 ? 26.0 : 52.0, snow ? TerrainInfo.w : 52.0) * (uLight > .5 ? .72 : 1.0);
     if (farDistance<=0.0) return vec4(0);
     float limit = min(sceneDistance, farDistance) / size;
     vec3 cameraRight = normalize(uInverseViewProjection[0].xyz);
@@ -539,16 +541,17 @@ void main() {
     // Screen-space light shafts, occluded by the world depth texture.
     if (uRays > .001 && uSunScreen.z > 0.0 && uOutside > .01) {
         vec2 sampleUv = uv;
-        vec2 stepUv = (uSunScreen.xy - uv) / 20.0;
-        float illumination = 0.0, attenuation = 1.0;
-        for (int i = 0; i < 20; i++) {
+        int raySteps = uLight > .5 ? 12 : 20;
+        vec2 stepUv = (uSunScreen.xy - uv) / float(raySteps);
+        float illumination = 0.0, attenuation = 1.0, fade = pow(.94, 20.0 / float(raySteps));
+        for (int i = 0; i < raySteps; i++) {
             sampleUv += stepUv;
             if (all(greaterThanEqual(sampleUv,vec2(0.0))) && all(lessThanEqual(sampleUv,vec2(1.0))))
                 illumination += (texture(uDepth, sampleUv).r <= 0.0 ? 1.0 : 0.0) * attenuation;
-            attenuation *= .94;
+            attenuation *= fade;
         }
         float glow = pow(sunFacing, 12.0);
-        color += uSunColor * illumination / 20.0 * glow * uRays * uSunScreen.z * .32 * uOutside;
+        color += uSunColor * illumination / float(raySteps) * glow * uRays * uSunScreen.z * .32 * uOutside;
     }
     if (uMode != 0) {
         vec3 tint = uMode == 1 ? vec3(1.06,1.01,.92) : uMode == 2 ? vec3(.94,.98,1.03) : vec3(1.08,.92,.82);

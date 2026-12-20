@@ -3,6 +3,7 @@ package dev.dimasik.client.module.combat;
 import dev.dimasik.client.DimasikClient;
 import dev.dimasik.client.module.Category;
 import dev.dimasik.client.module.Module;
+import dev.dimasik.client.setting.Setting;
 import dev.dimasik.client.setting.impl.CheckboxSetting;
 import dev.dimasik.client.setting.impl.ItemListSetting;
 import dev.dimasik.client.setting.impl.SliderSetting;
@@ -162,9 +163,17 @@ public class AutoTotem extends Module {
       return this.f_35098;
    }
 
+   private boolean isDefaultMode() {
+      return this.brokkeMode.m_7568("Default");
+   }
+
+   private boolean isHolyMode() {
+      return this.brokkeMode.m_7568("HolyWorld");
+   }
+
    public boolean isProtecting() {
       if (!m_776() || f_11537.player == null || f_11537.level == null) return false;
-      return brokkeMode.m_7568("HolyWorld") ? holyTotem.isDanger() : m_9517();
+      return this.isHolyMode() ? holyTotem.isDanger() : m_9517();
    }
 
    public boolean isTridentProtectionEnabled() {
@@ -292,7 +301,7 @@ public class AutoTotem extends Module {
    }
 
    public void m_9538(AhEvent3 var1) {
-      boolean holy = brokkeMode.m_7568("HolyWorld");
+      boolean holy = this.isHolyMode();
       if (holy != wasHolyMode) { holyTotem.reset(); wasHolyMode = holy; }
       if (holy) { holyTotem.tick(); return; }
       this.m_9548();
@@ -339,6 +348,10 @@ public class AutoTotem extends Module {
    @Override
    public void m_732() {
       this.f_35104.m_914().clear();
+      if (this.isHolyMode()) {
+         holyTotem.returnSavedItem();
+      }
+
       holyTotem.reset();
    }
 
@@ -393,32 +406,32 @@ public class AutoTotem extends Module {
          new ModuleEntry(f_35122),
          new ModuleEntry(f_35123)
       );
-      this.f_35089 = new SliderSetting(f_35124, f_35125, 1.0F, f_35126).m_828(1.0F);
-      this.f_35090 = new SliderSetting(f_35127, 2.0F, 1.0F, f_35128).m_828(1.0F);
-      this.f_35091 = new SliderSetting(f_35129, f_35130, 1.0F, f_35131).m_828(1.0F);
-      this.f_35092 = new SliderSetting(f_35132, f_35133, 1.0F, f_35134).m_828(f_35135).m_822(() -> this.f_35088.m_7145(f_35172));
-      this.f_35093 = new SliderSetting(f_35136, f_35137, 1.0F, f_35138).m_828(f_35139).m_822(() -> this.f_35088.m_7145(f_35171));
-      this.f_35094 = new SliderSetting(f_35140, f_35141, 1.0F, f_35142).m_828(1.0F).m_822(() -> this.f_35088.m_7145(f_35170));
-      this.f_35095 = new SliderSetting(f_35143, f_35144, 1.0F, f_35145).m_828(f_35146).m_822(() -> this.f_35088.m_7145(f_35169));
-      this.f_35096 = new SliderSetting(f_35147, f_35148, 1.0F, f_35149).m_828(1.0F);
-      this.f_35097 = new CheckboxSetting(f_35150, true);
-      this.f_35098 = new CheckboxSetting(f_35151, false);
-      this.f_35099 = new CheckboxSetting(f_35152, true);
-      this.f_35100 = new CheckboxSetting(f_35153, true).m_822(this.f_35097::m_8768);
-      this.f_35101 = new SliderSetting(f_35154, f_35155, 1.0F, f_35156).m_828(1.0F).m_822(() -> this.f_35097.m_8768() && this.f_35100.m_8768());
-      this.f_35102 = new SliderSetting(f_35157, f_35158, 0.0F, f_35159).m_828(1.0F).m_822(() -> this.f_35088.m_7145(f_35168));
-      this.f_35103 = new SliderSetting(f_35160, f_35161, 0.0F, f_35162).m_828(1.0F).m_822(() -> this.f_35088.m_7145(f_35167));
+      this.f_35088.m_822(this::isDefaultMode);
+      this.f_35089 = new SliderSetting(f_35124, f_35125, 1.0F, f_35126).m_828(1.0F).m_822(this::isDefaultMode);
+      this.f_35090 = new SliderSetting(f_35127, 2.0F, 1.0F, f_35128).m_828(1.0F).m_822(this::isDefaultMode);
+      this.f_35091 = new SliderSetting(f_35129, f_35130, 1.0F, f_35131).m_828(1.0F).m_822(this::isDefaultMode);
+      this.f_35092 = new SliderSetting(f_35132, f_35133, 1.0F, f_35134).m_828(f_35135).m_822(() -> this.isDefaultMode() && this.f_35088.m_7145(f_35172));
+      this.f_35093 = new SliderSetting(f_35136, f_35137, 1.0F, f_35138).m_828(f_35139).m_822(() -> this.isDefaultMode() && this.f_35088.m_7145(f_35171));
+      this.f_35094 = new SliderSetting(f_35140, f_35141, 1.0F, f_35142).m_828(1.0F).m_822(() -> this.isDefaultMode() && this.f_35088.m_7145(f_35170));
+      this.f_35095 = new SliderSetting(f_35143, f_35144, 1.0F, f_35145).m_828(f_35146).m_822(() -> this.isDefaultMode() && this.f_35088.m_7145(f_35169));
+      this.f_35096 = new SliderSetting(f_35147, f_35148, 1.0F, f_35149).m_828(1.0F).m_822(this::isDefaultMode);
+      this.f_35097 = new CheckboxSetting(f_35150, true).m_822(this::isDefaultMode);
+      this.f_35098 = new CheckboxSetting(f_35151, false).m_822(this::isDefaultMode);
+      this.f_35099 = new CheckboxSetting(f_35152, true).m_822(this::isDefaultMode);
+      this.f_35100 = new CheckboxSetting(f_35153, true).m_822(() -> this.isDefaultMode() && this.f_35097.m_8768());
+      this.f_35101 = new SliderSetting(f_35154, f_35155, 1.0F, f_35156)
+         .m_828(1.0F)
+         .m_822(() -> this.isDefaultMode() && this.f_35097.m_8768() && this.f_35100.m_8768());
+      this.f_35102 = new SliderSetting(f_35157, f_35158, 0.0F, f_35159).m_828(1.0F).m_822(() -> this.isDefaultMode() && this.f_35088.m_7145(f_35168));
+      this.f_35103 = new SliderSetting(f_35160, f_35161, 0.0F, f_35162).m_828(1.0F).m_822(() -> this.isDefaultMode() && this.f_35088.m_7145(f_35167));
       this.f_35104 = new AntiServerSwapComponent();
       this.holyTotem = new BrokkeHolyTotem(this.f_35104);
-      holyTotem.healthThreshold.m_822(() -> brokkeMode.m_7568("HolyWorld"));
-      holyTotem.elytraHealthThreshold.m_822(() -> brokkeMode.m_7568("HolyWorld"));
-      holyTotem.swapWhileUsing.m_822(() -> brokkeMode.m_7568("HolyWorld"));
-      holyTotem.ignoreAbsorption.m_822(() -> brokkeMode.m_7568("HolyWorld"));
-      holyTotem.returnItem.m_822(() -> brokkeMode.m_7568("HolyWorld"));
-      holyTotem.triggers.m_822(() -> brokkeMode.m_7568("HolyWorld"));
-      holyTotem.tntDistance.m_822(() -> brokkeMode.m_7568("HolyWorld") && holyTotem.triggers.m_7145("Динамит"));
-      holyTotem.crystalDistance.m_822(() -> brokkeMode.m_7568("HolyWorld") && holyTotem.triggers.m_7145("Кристалл"));
-      holyTotem.anchorDistance.m_822(() -> brokkeMode.m_7568("HolyWorld") && holyTotem.triggers.m_7145("Якори"));
+      for (Setting<?> setting : holyTotem.settings()) {
+         setting.m_8763(this::isHolyMode);
+      }
+      holyTotem.crystalDistance.m_822(() -> this.isHolyMode() && holyTotem.triggers.m_7145("Кристалл"));
+      holyTotem.anchorDistance.m_822(() -> this.isHolyMode() && holyTotem.triggers.m_7145("Якори"));
+      holyTotem.tntDistance.m_822(() -> this.isHolyMode() && holyTotem.triggers.m_7145("Динамит"));
       this.f_35105 = new AutoTotemTotemStrategy(this);
       this.f_35106 = new AutoTotemComponent();
       this.f_35107 = null;
@@ -426,7 +439,8 @@ public class AutoTotem extends Module {
       this.f_35109 = -1;
       this.f_35113 = this::m_9538;
       this.f_35114 = this::m_9547;
-      this.m_795(this.brokkeMode, holyTotem.healthThreshold, holyTotem.elytraHealthThreshold, holyTotem.swapWhileUsing, holyTotem.ignoreAbsorption, holyTotem.returnItem, holyTotem.triggers, holyTotem.tntDistance, holyTotem.crystalDistance, holyTotem.anchorDistance);
+      this.m_795(this.brokkeMode);
+      this.m_795(holyTotem.settings().toArray(new Setting<?>[0]));
       this.m_795(
          this.f_35088,
          this.tridentProtection,

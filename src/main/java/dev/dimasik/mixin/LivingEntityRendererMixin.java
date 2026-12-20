@@ -9,6 +9,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.PoseStack.Pose;
 import dev.dimasik.client.DimasikClient;
 import dev.dimasik.client.module.movement.Spider;
+import dev.dimasik.client.module.movement.Speed;
 import dev.dimasik.client.module.render.AntiAim;
 import dev.dimasik.client.module.render.Chams;
 import dev.dimasik.client.module.render.GhostHit;
@@ -52,6 +53,10 @@ public class LivingEntityRendererMixin {
    private float renderSpiderHeadYaw(float original, @Local(ordinal = 0, argsOnly = true) LivingEntity entity,
                                     @Local(ordinal = 0, argsOnly = true) float partialTick) {
       if (entity == dev.dimasik.client.system.core.MinecraftContext.f_11537.player) {
+         Speed speed = DimasikClient.m_9057().m_9049().m_2801().m_3529();
+         if (speed.hasIceHeadRotation()) {
+            return speed.getIceHeadYaw();
+         }
          Spider spider = DimasikClient.m_9057().m_9049().m_2801().m_3589();
          if (spider.hasVisualBlockRotation()) {
             return spider.getVisualBlockYaw(partialTick);
@@ -66,6 +71,10 @@ public class LivingEntityRendererMixin {
    )
    private float getLerpedPitchHook(float var1, @Local(ordinal = 0, argsOnly = true) LivingEntity var2, @Local(ordinal = 0, argsOnly = true) float var3) {
       if (var2 == dev.dimasik.client.system.core.MinecraftContext.f_11537.player) {
+         Speed speed = DimasikClient.m_9057().m_9049().m_2801().m_3529();
+         if (speed.hasIceHeadRotation()) {
+            return speed.getIceHeadPitch();
+         }
          Spider spider = DimasikClient.m_9057().m_9049().m_2801().m_3589();
          if (spider.hasVisualBlockRotation()) {
             return spider.getVisualBlockPitch(var3);

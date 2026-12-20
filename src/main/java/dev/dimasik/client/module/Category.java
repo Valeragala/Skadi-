@@ -10,7 +10,9 @@ public enum Category {
    MISC("Misc", "f"),
    AUTOBUY("AutoBuy", "F"),
    COSMETICS("Cosmetics", "o"),
-   THEMES("Themes", "e");
+   THEMES("Themes", "e"),
+   BOTS("Bots", "I"),
+   BASE_FINDER("BaseFinder", "t");
 
    private final String f_31065;
    private final String f_31066;

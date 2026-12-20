@@ -1,5 +1,6 @@
 package dev.dimasik.client.module.render;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.IndexType;
 import com.mojang.blaze3d.PrimitiveTopology;
@@ -194,7 +195,7 @@ public final class BlockOverlay extends Module {
       if (this.m_871(var1, var2, var3)) {
          Color var5 = new Color(var4, true);
          CommandEncoder var6 = RenderSystem.getDevice().createCommandEncoder();
-         GpuBuffer var7 = null;
+         VisualUpload var7 = null;
 
          try {
             MemoryStack var8 = MemoryStack.stackPush();
@@ -206,14 +207,14 @@ public final class BlockOverlay extends Module {
                   .putVec4(this.f_515.m_8768(), this.f_516.m_8768() / f_607, this.f_517.m_8768(), 0.0F)
                   .putVec2(this.f_526.width, this.f_526.height)
                   .get();
-               var7 = RenderSystem.getDevice().createBuffer(() -> f_632, 128, var9);
+               var7 = VisualUpload.upload(() -> f_632, 128, var9);
                RenderTarget var10 = f_11537.gameRenderer.mainRenderTarget();
                RenderPass var11 = var6.createRenderPass(() -> f_631, var10.getColorTextureView(), Optional.empty());
 
                try {
                   RenderSystem.bindDefaultUniforms(var11);
                   var11.bindTexture(f_608, this.f_526.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-                  var11.setUniform(f_609, var7);
+                  var11.setUniform(f_609, var7.buffer());
                   var11.setPipeline(this.f_523);
                   var11.draw(3, 1, 0, 0);
                } catch (Throwable var22) {
@@ -259,7 +260,7 @@ public final class BlockOverlay extends Module {
          Color var5 = new Color(var4, true);
          Color var6 = new Color(Math.min(255, var5.getRed() + 70), Math.min(255, var5.getGreen() + 55), Math.min(255, var5.getBlue() + 40));
          CommandEncoder var7 = RenderSystem.getDevice().createCommandEncoder();
-         GpuBuffer var8 = null;
+         VisualUpload var8 = null;
 
          try {
             MemoryStack var9 = MemoryStack.stackPush();
@@ -272,14 +273,14 @@ public final class BlockOverlay extends Module {
                   .putVec4(this.f_515.m_8768(), this.f_516.m_8768() / f_599, this.f_517.m_8768(), 0.0F)
                   .putVec2(this.f_526.width, this.f_526.height)
                   .get();
-               var8 = RenderSystem.getDevice().createBuffer(() -> f_634, 128, var10);
+               var8 = VisualUpload.upload(() -> f_634, 128, var10);
                RenderTarget var11 = f_11537.gameRenderer.mainRenderTarget();
                RenderPass var12 = var7.createRenderPass(() -> f_633, var11.getColorTextureView(), Optional.empty());
 
                try {
                   RenderSystem.bindDefaultUniforms(var12);
                   var12.bindTexture(f_600, this.f_526.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-                  var12.setUniform(f_601, var8);
+                  var12.setUniform(f_601, var8.buffer());
                   var12.setPipeline(this.f_522);
                   var12.draw(3, 1, 0, 0);
                } catch (Throwable var23) {
@@ -377,7 +378,7 @@ public final class BlockOverlay extends Module {
          return false;
       }
 
-      GpuBuffer var6 = null;
+      VisualUpload var6 = null;
 
       try {
          DrawState var7 = var5.drawState();
@@ -389,7 +390,7 @@ public final class BlockOverlay extends Module {
          AutoStorageIndexBuffer var9 = RenderSystem.getSequentialBuffer(var7.primitiveTopology());
          GpuBuffer var10 = var9.getBuffer(var8);
          IndexType var11 = var9.type();
-         var6 = RenderSystem.getDevice().createBuffer(() -> f_630, 32, var5.vertexBuffer());
+         var6 = VisualUpload.upload(() -> f_630, 32, var5.vertexBuffer());
          CommandEncoder var12 = RenderSystem.getDevice().createCommandEncoder();
          RenderPass var13 = var4
             ? var12.createRenderPass(() -> f_629, var3.getColorTextureView(), Optional.empty(), var3.getDepthTextureView(), OptionalDouble.empty())

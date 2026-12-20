@@ -12,6 +12,8 @@ public final class AutoSellRules {
     private static final Pattern WITHDRAWAL_WAIT_TIME = Pattern.compile("(\\d{1,5})\\s*(?:сек|с(?:\\s|[.!]|$))");
     private static final Pattern WITHDRAWN_LOT = Pattern.compile(
             "^(?:[▶»]\\s*)?(.+?)\\s+[xх×]\\s*([0-9]{1,5})\\s+(?:был[аоы]?\\s+)?снят[аоы]?\\s+с\\s+(?:продажи|аукциона)");
+    private static final Pattern AUTO_QUOTED_PRICE = Pattern.compile(
+            "полная цена:\\s*([0-9][0-9\\s\\p{Zs},.]*)");
     private AutoSellRules() {}
 
     public static String clean(String text) {
@@ -42,6 +44,30 @@ public final class AutoSellRules {
         return s.contains("купил у вас") || s.contains("у вас купили") || s.contains("ваш предмет купили")
                 || s.contains("ваш товар купили") || s.contains("ваш предмет был куплен")
                 || s.contains("ваш товар был куплен");
+    }
+
+    private static final Pattern SALE_LINE = Pattern.compile(
+            "(\\S+)\\s+купил\\s+у\\s+вас\\s+(.+?)\\s+[xх×]\\s*(\\d+)\\s+за\\s*([0-9][0-9\\s\\p{Zs},._]*[0-9])\\s*([^\\s\\d.,!;:]*)",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+    /** A sale line such as "▶️ ImNotYouCry купил у вас Легендарная сфера x1 за 1 527 272¤". */
+    public record Sale(String buyer, String item, int count, String price, String currency) {}
+
+    /** Parses what the server says when someone buys our lot; null when the line has another shape. */
+    public static Sale parseSale(String text) {
+        String s = text.replaceAll("§.", "").replace(' ', ' ').strip();
+        java.util.regex.Matcher m = SALE_LINE.matcher(s);
+        if (!m.find()) return null;
+        int count;
+        try {
+            count = Integer.parseInt(m.group(3));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        String item = m.group(2).strip();
+        String price = m.group(4).replaceAll("[\\s\\p{Zs}]+", " ").strip();
+        if (item.isEmpty() || count <= 0) return null;
+        return new Sale(m.group(1), item, count, price, m.group(5));
     }
 
     public static boolean listingConfirmed(String text) {
@@ -140,6 +166,23 @@ public final class AutoSellRules {
         String s = clean(text);
         return s.contains("введите /ah sell auto confirm") || s.contains("введите ah sell auto confirm")
                 || s.contains("/ah sell auto confirm");
+    }
+
+    /** Total price quoted by `/ah sell auto` ("Полная цена: 840 000¤"), or -1 when the text has none. */
+    static long autoQuotedPrice(String text) {
+        var match = AUTO_QUOTED_PRICE.matcher(clean(text));
+        if (!match.find()) return -1L;
+        String digits = match.group(1).replaceAll("[.,]\\d{1,2}(?!\\d)", "").replaceAll("\\D", "");
+        try {
+            return Long.parseLong(digits);
+        } catch (NumberFormatException e) {
+            return -1L;
+        }
+    }
+
+    /** HolyWorld's answer when `/ah sell auto` knows no price for the held item. */
+    static boolean noAutoPriceFilter(String text) {
+        return clean(text).contains("не было найдено ни одного фильтра");
     }
 
     public static boolean storageFull(String text) {

@@ -151,7 +151,7 @@ public final class CatPetRenderer implements MinecraftContext {
             if (this.f_3141 == 0) {
                var3.close();
             } else {
-               GpuBuffer var4 = null;
+               VisualUpload var4 = null;
 
                try {
                   DrawState var5 = var3.drawState();
@@ -159,7 +159,7 @@ public final class CatPetRenderer implements MinecraftContext {
                   AutoStorageIndexBuffer var7 = RenderSystem.getSequentialBuffer(var5.primitiveTopology());
                   GpuBuffer var8 = var7.getBuffer(var6);
                   IndexType var9 = var7.type();
-                  var4 = RenderSystem.getDevice().createBuffer(() -> f_3188, 32, var3.vertexBuffer());
+                  var4 = VisualUpload.upload(() -> f_3188, 32, var3.vertexBuffer());
                   RenderTarget var10 = f_11537.gameRenderer.mainRenderTarget();
                   CommandEncoder var11 = RenderSystem.getDevice().createCommandEncoder();
                   RenderPass var12 = var11.createRenderPass(

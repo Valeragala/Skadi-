@@ -5,8 +5,10 @@ import dev.dimasik.client.DimasikClient;
 import dev.dimasik.client.system.neural.v2.NeuroData;
 import dev.dimasik.client.system.neural.v2.NeuroCaptureSequence;
 import dev.dimasik.client.system.neural.v2.NeuroPrediction;
-import dev.dimasik.client.system.neural.v2.NeuroTracking;
 import dev.dimasik.client.system.neural.v2.NeuroTraining;
+import dev.dimasik.client.system.neural.v2.NeuroV2Mode;
+import dev.dimasik.client.system.neural.v2.NeuroCountQuantizer;
+import dev.dimasik.client.system.neural.v2.trajectory.PointerTrajectory;
 import java.util.Optional;
 import java.util.Random;
 import java.util.function.LongSupplier;
@@ -20,12 +22,11 @@ import org.joml.Vector2f;
 /**
  * Neuro aim driven by a GRU trained with a Gaussian negative log-likelihood.
  *
- * <p>The network predicts the distribution of the next mouse-sized yaw/pitch step. Each tick a step
- * is sampled from that distribution. The GRU hidden state is carried across ticks and reset at
+ * <p>The network predicts the distribution of the next mouse-sized yaw/pitch step. For v4 a step
+ * is sampled from that distribution. V5 uses the mixture mean. The GRU hidden state is carried across ticks and reset at
  * exactly the same discontinuities the recorder used (target change, world change, tick gap).
  *
- * <p>A bounded yaw catch-up helps when the target moves out of the learned model's reach. Small
- * errors still follow the sampled prediction; pitch and sensitivity quantisation are unchanged.
+ * <p>Both axes follow the sampled prediction, with mouse sensitivity quantisation.
  *
  * <p>Attacks are committed with the rotation the server has already received. The Aura asks
  * {@link #canAttack} after the movement packet was sent, matching LiquidBounce's clicker order.
@@ -45,7 +46,18 @@ public final class NeuroV2Rotation extends RotationStrategy {
     private double[] hidden;
     private dev.dimasik.client.system.neural.v2.NeuroGRU.Workspace workspace;
     private Vec3 previousTargetPosition;
-    private float previousTargetYaw;
+    private float[] previousObservation;
+    private final java.util.List<PointerTrajectory.Frame> learnedTrace = new java.util.ArrayList<>();
+    private final java.util.List<Double> learnedEvents = new java.util.ArrayList<>();
+    private int traceTick;
+    private int traceYawSign, tracePitchSign;
+    private final java.util.EnumMap<NeuroV2Mode, PointerTrajectory.Snapshot> lastTrajectory =
+        new java.util.EnumMap<>(NeuroV2Mode.class);
+    private NeuroV2Mode mode = NeuroV2Mode.OLD;
+    private int lastAttackTick = Integer.MIN_VALUE;
+    private boolean attackRequested;
+    private double previousQuantum;
+    private NeuroCountQuantizer countQuantizer;
 
     private LivingEntity velocityTarget;
     private Object velocityWorld;
@@ -67,14 +79,23 @@ public final class NeuroV2Rotation extends RotationStrategy {
     }
 
     private void resetContinuity() {
+        if (!learnedTrace.isEmpty()) {
+            lastTrajectory.put(mode, learnedSnapshot());
+            learnedTrace.clear(); learnedEvents.clear();
+        }
+        traceTick = traceYawSign = tracePitchSign = 0;
+        previousQuantum = 0;
+        countQuantizer = null;
         lastTick = Integer.MIN_VALUE;
+        lastAttackTick = Integer.MIN_VALUE;
+        attackRequested = false;
         lastTime = 0;
         lastYawStep = lastPitchStep = 0.0F;
         pendingYaw = pendingPitch = 0.0F;
         hidden = null;
         workspace = null;
         previousTargetPosition = null;
-        previousTargetYaw = 0.0F;
+        previousObservation = null;
         velocityTarget = null;
         velocityWorld = null;
         previousTargetVelocity = null;
@@ -83,8 +104,9 @@ public final class NeuroV2Rotation extends RotationStrategy {
     }
 
     public void m_2671() { m_2670(); }
-    public boolean m_2673() { return NeuroTraining.get().hasModel(); }
-    public boolean m_2680() { m_2670(); return NeuroTraining.get().load(null) == 1; }
+    private NeuroTraining training() { return NeuroTraining.forMode(selectedMode()); }
+    public boolean m_2673() { return training().hasModel(); }
+    public boolean m_2680() { m_2670(); return training().load(null) == 1; }
     @Override public void m_1801() { m_2670(); }
     @Override public boolean m_2678() { return false; }
 
@@ -94,7 +116,7 @@ public final class NeuroV2Rotation extends RotationStrategy {
             m_2670();
             return new Vector2f(current);
         }
-        if (NeuroTraining.get().isRecording()) {
+        if (NeuroTraining.anyRecording()) {
             m_2670();
             return new Vector2f(f_11537.player.getYRot(), f_11537.player.getXRot());
         }
@@ -112,7 +134,12 @@ public final class NeuroV2Rotation extends RotationStrategy {
             m_2670();
             return new Vector2f(current);
         }
-        NeuroData.Model model = NeuroTraining.get().model();
+        NeuroV2Mode selected = selectedMode();
+        if (mode != selected) {
+            m_2670();
+            mode = selected;
+        }
+        NeuroData.Model model = NeuroTraining.forMode(mode).model();
         if (model == null) {
             m_2670();
             return new Vector2f(current);
@@ -127,8 +154,11 @@ public final class NeuroV2Rotation extends RotationStrategy {
         int tick = f_11537.player.tickCount;
         if (lastTick == tick) return new Vector2f(current);
         long now = clock.getAsLong();
+        double quantum = mode.usesCriteria() ? RotationSensitivity.currentMinimumStep() : 0;
         if (lastTick != tick - 1 || now <= lastTime || now - lastTime >= NeuroCaptureSequence.MAX_GAP_NANOS)
             resetContinuity();
+        else if (mode.usesCriteria() && previousQuantum != 0 && Math.abs(quantum - previousQuantum) > 1e-9) resetContinuity();
+        previousQuantum = quantum;
         lastTick = tick;
         lastTime = now;
 
@@ -141,6 +171,17 @@ public final class NeuroV2Rotation extends RotationStrategy {
             current.x, current.y, lastYawStep, lastPitchStep,
             targetVelocity, previousTargetVelocity, previousPlayerVelocity, velocityContinuous);
 
+        boolean motionModel = model.network().inputs() == NeuroData.MOTION_INPUTS;
+        if (motionModel) {
+            features = java.util.Arrays.copyOf(features, NeuroData.MOTION_INPUTS);
+            if (previousObservation != null) {
+                float dy = Mth.wrapDegrees((features[0] - previousObservation[0]) * 180 + features[2] * 30);
+                float dp = (features[1] - previousObservation[1]) * 90 + features[3] * 20;
+                features[22] = Mth.clamp(dy / 30, -3f, 3f);
+                features[23] = Mth.clamp(dp / 20, -3f, 3f);
+            }
+            previousObservation = features;
+        }
         if (hidden == null || hidden.length != model.network().hidden())
             hidden = new double[model.network().hidden()];
         if (workspace == null) workspace = new dev.dimasik.client.system.neural.v2.NeuroGRU.Workspace(model.network().hidden());
@@ -149,21 +190,32 @@ public final class NeuroV2Rotation extends RotationStrategy {
             resetContinuity();
             return new Vector2f(current);
         }
-        float[] step = NeuroPrediction.sample(prediction, random);
-        float targetYawMovement = velocityContinuous ? Mth.wrapDegrees(angles[0] - previousTargetYaw) : 0.0F;
-        float yawStep = NeuroTracking.catchUpYaw(step[0], Mth.wrapDegrees(angles[0] - current.x), targetYawMovement);
-        float yaw = current.x + quantizeYaw(yawStep);
-        float rawPitch = current.y + quantizePitch(step[1]);
+        float[] step = motionModel ? NeuroPrediction.mean(prediction) : NeuroPrediction.sample(prediction, random);
+        NeuroCountQuantizer.Counts counts = null;
+        float yaw, rawPitch;
+        if (mode.usesCriteria()) {
+            if (mode.learnsTiming()) {
+                int age = lastAttackTick == Integer.MIN_VALUE ? 100 : tick - lastAttackTick;
+                attackRequested = model.timing() == null || model.timing().score(hidden, features, age) >= 0;
+            }
+            if (countQuantizer == null) countQuantizer = new NeuroCountQuantizer(quantum);
+            counts = countQuantizer.step(step[0], step[1], current.y);
+            yaw = current.x + (float)(counts.yaw() * quantum);
+            rawPitch = current.y + (float)(counts.pitch() * quantum);
+        } else {
+            yaw = current.x + quantizeYaw(step[0]);
+            rawPitch = current.y + quantizePitch(step[1]);
+        }
         float pitch = Mth.clamp(rawPitch, -90.0F, 90.0F);
         if (pitch != rawPitch) pendingPitch = 0.0F;
         lastYawStep = Mth.wrapDegrees(yaw - current.x);
         lastPitchStep = pitch - current.y;
+        if (mode.usesCriteria()) recordLearnedStep(counts, quantum);
 
         velocityWorld = f_11537.level;
         velocityTarget = next;
         previousTargetVelocity = targetVelocity;
         previousTargetPosition = position;
-        previousTargetYaw = angles[0];
         previousPlayerVelocity = f_11537.player.getDeltaMovement();
         velocityTick = tick;
         return new Vector2f(yaw, pitch);
@@ -171,8 +223,37 @@ public final class NeuroV2Rotation extends RotationStrategy {
 
     public NeuroV2Rotation() { this(null); }
 
-    // Aura retains this hook for the legacy rotation; this model needs no attack timestamp.
-    public void recordAttack(LivingEntity entity) { }
+    private static NeuroV2Mode selectedMode() {
+        return DimasikClient.m_9057().m_9049().m_2801().m_3576().neuroV2Mode();
+    }
+
+    public PointerTrajectory.Snapshot trajectorySnapshot(NeuroV2Mode requested) {
+        return mode == requested && !learnedTrace.isEmpty() ? learnedSnapshot() : lastTrajectory.get(requested);
+    }
+
+    private PointerTrajectory.Snapshot learnedSnapshot() {
+        return new PointerTrajectory.Snapshot(java.util.List.of(), java.util.List.copyOf(learnedTrace),
+            java.util.List.copyOf(learnedEvents), Double.NaN, Double.NaN);
+    }
+
+    private void recordLearnedStep(NeuroCountQuantizer.Counts counts, double quantum) {
+        if (learnedTrace.size() >= 12000) return;
+        int dx = counts.yaw(), dy = counts.pitch();
+        double time = ++traceTick / 20.0;
+        learnedTrace.add(new PointerTrajectory.Frame(time, dx, dy, quantum));
+        int sx = Integer.signum(dx), sy = Integer.signum(dy);
+        if ((sx != 0 && traceYawSign != 0 && sx != traceYawSign) || (sy != 0 && tracePitchSign != 0 && sy != tracePitchSign))
+            learnedEvents.add(time);
+        if (sx != 0) traceYawSign = sx;
+        if (sy != 0) tracePitchSign = sy;
+    }
+
+    public void recordAttack(LivingEntity entity) {
+        if (mode.learnsTiming() && entity == target && previousModel != null && previousModel.timing() != null) {
+            lastAttackTick = lastTick;
+            attackRequested = false;
+        }
+    }
 
     public boolean canAttack(LivingEntity entity, Vec3 eye, Vector2f rotation, double reach, boolean throughWalls, int sentTick) {
         NeuroAttackResult result = attackResult(entity, eye, rotation, reach, sentTick);
@@ -193,9 +274,12 @@ public final class NeuroV2Rotation extends RotationStrategy {
                 || f_11537.player == null || f_11537.level == null) {
             return NeuroAttackResult.STATE;
         }
-        if (this.target != entity || hidden == null || (lastTick != sentTick && lastTick != f_11537.player.tickCount)
-                || previousModel == null || previousModel != NeuroTraining.get().model()
-                || NeuroTraining.get().isRecording()) return NeuroAttackResult.STATE;
+        if (this.target != entity || world != f_11537.level || mode != selectedMode()
+                || (lastTick != sentTick && lastTick != f_11537.player.tickCount)
+                || NeuroTraining.anyRecording()) return NeuroAttackResult.STATE;
+        if (hidden == null || previousModel == null || previousModel != training().model())
+            return NeuroAttackResult.STATE;
+        if (mode.learnsTiming() && !attackRequested) return NeuroAttackResult.STATE;
         double attackReach = Math.min(reach, f_11537.player.entityInteractionRange());
         Optional<Vec3> hit = HitboxAimPoint.rayIntersection(
                 sentEyePosition, sentRotation, entity.getBoundingBox(), attackReach);

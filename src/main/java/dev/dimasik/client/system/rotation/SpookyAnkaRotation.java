@@ -135,7 +135,7 @@ public final class SpookyAnkaRotation extends RotationStrategy {
       float attackDist = aura.attackReach();
       float trackingDist = aura.shouldTrackMaceTarget()
             ? Math.max(attackDist, aura.getRotationReach() + f_11537.player.getEyeHeight()) : attackDist;
-      boolean throughWalls = aura.f_738.m_7145("Обход через стены");
+      boolean throughWalls = aura.allowsWallHits();
 
       this.retreatActive = false;
       this.engagementClearedForRetreat = false;

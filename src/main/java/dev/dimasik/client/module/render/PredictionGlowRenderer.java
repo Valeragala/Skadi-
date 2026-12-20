@@ -1,5 +1,6 @@
 package dev.dimasik.client.module.render;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.pipeline.BlendFunction;
@@ -86,7 +87,7 @@ final class PredictionGlowRenderer {
          if (quads == 0) return;
          int count = mesh.drawState().indexCount();
          var indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-         try (GpuBuffer vertices = RenderSystem.getDevice().createBuffer(() -> "prediction glow vertices", 32, mesh.vertexBuffer())) {
+         try (VisualUpload vertices = VisualUpload.upload(() -> "prediction glow vertices", 32, mesh.vertexBuffer())) {
             RenderTarget target = mc.gameRenderer.mainRenderTarget();
             try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "prediction glow", target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
                RenderSystem.bindDefaultUniforms(pass);

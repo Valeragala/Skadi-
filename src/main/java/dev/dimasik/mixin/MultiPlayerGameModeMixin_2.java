@@ -8,6 +8,8 @@ import dev.dimasik.client.system.event.FastBreakEvent;
 import dev.dimasik.client.system.combat.AutoExplosionEvent2;
 import dev.dimasik.client.system.event.AutoLeaveEvent;
 import dev.dimasik.client.system.event.AutoShiftEvent;
+import dev.dimasik.client.system.inventory.SwapSlotSync;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.player.LocalPlayer;
@@ -129,6 +131,28 @@ public abstract class MultiPlayerGameModeMixin_2 {
    private void preventConflictingItemUse(Player player, InteractionHand hand, CallbackInfoReturnable<InteractionResult> callback) {
       if (funtimeHelperBusy() && !DimasikClient.m_9057().m_9049().m_2801().m_3479().isPerformingHelperUse()) {
          callback.setReturnValue(InteractionResult.PASS);
+      }
+   }
+
+   /**
+    * Every feature that moves an item through the player's own inventory ends up here, so this is
+    * where SwapSettings' slot resync is applied: one hook instead of one per module. Server GUIs
+    * (chests, auction house) use another container id and are left alone, and so are the player's
+    * own clicks in an open inventory screen.
+    */
+   @Inject(method = "handleContainerInput", at = @At("RETURN"))
+   private void syncSwappedSlot(int containerId, int slotId, int button, ContainerInput input, Player player, CallbackInfo callback) {
+      Minecraft mc = Minecraft.getInstance();
+      if (mc.player == null || player != mc.player || mc.gui == null || mc.gui.screen() != null) {
+         return;
+      }
+
+      if (containerId != mc.player.inventoryMenu.containerId) {
+         return;
+      }
+
+      if (input == ContainerInput.SWAP || input == ContainerInput.PICKUP) {
+         SwapSlotSync.sync();
       }
    }
 

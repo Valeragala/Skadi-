@@ -1,5 +1,6 @@
 package dev.dimasik.client.system.ui;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import dev.dimasik.client.system.combat.AimbotComponent5;
 import dev.dimasik.client.system.core.MinecraftContext;
 import dev.dimasik.client.system.visual.AmbienceComponent;
@@ -190,7 +191,7 @@ public final class ScreenComponent3 implements MinecraftContext {
                }
 
                ByteBuffer var19 = var5.get();
-               GpuBuffer var22 = RenderSystem.getDevice().createBuffer(() -> f_20807, 128, var19);
+               VisualUpload var22 = VisualUpload.upload(() -> f_20807, 128, var19);
 
                try {
                   RenderPass var24 = var3.createRenderPass(() -> f_20806, var2.getColorTextureView(), Optional.empty());
@@ -200,7 +201,7 @@ public final class ScreenComponent3 implements MinecraftContext {
                      var24.setPipeline(this.f_20775);
                      var24.bindTexture(f_20797, this.f_20776.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
                      var24.bindTexture(f_20798, this.f_20777.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-                     var24.setUniform(f_20799, var22);
+                     var24.setUniform(f_20799, var22.buffer());
                      var24.draw(3, 1, 0, 0);
                   } catch (Throwable var14) {
                      if (var24 != null) {

@@ -1,5 +1,6 @@
 package dev.dimasik.client.system.graphics;
 
+import dev.dimasik.client.module.misc.Optimization;
 import dev.dimasik.client.system.combat.GhostHitAccess;
 import dev.dimasik.client.system.core.MinecraftContext;
 
@@ -293,7 +294,10 @@ public final class TextureSession implements AutoCloseable, MinecraftContext {
             var5.f_14382 = var3.isAnimated();
             this.f_14400.put(var4, var5);
             this.m_5064(var4, var3, var5);
-         } else if (var5.f_14382 && var5.f_14386 != this.f_14409 && var5.f_14387 != this.f_14409) {
+         } else if (var5.f_14382
+            && (!Optimization.cacheItems() || System.nanoTime() - var5.f_14385 >= f_14418)
+            && var5.f_14386 != this.f_14409
+            && var5.f_14387 != this.f_14409) {
             this.m_5064(var4, var3, var5);
          }
 

@@ -6,6 +6,7 @@ import dev.dimasik.client.system.combat.AimAssistEvent;
 import dev.dimasik.client.system.combat.AimAssistUtils2;
 import dev.dimasik.client.system.combat.AimbotComponent5;
 import dev.dimasik.client.system.event.AhEvent2;
+import dev.dimasik.client.system.event.AntiServerSwapEvent;
 import dev.dimasik.client.system.graphics.TextureSession;
 import dev.dimasik.client.system.graphics.TextureUtils;
 import dev.dimasik.client.system.inventory.ArmorDurabilityUtils;
@@ -30,12 +31,16 @@ import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.ArrayList;
 import java.util.Locale;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ThreadLocalRandom;
 import lombok.Generated;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -44,6 +49,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.EquipmentSlot.Type;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemUseAnimation;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -93,7 +99,10 @@ public class TargetHudHudElement extends HudElement implements HudRenderOption {
    private final BoundedAnimation f_18392;
    private final BoundedAnimation amberUseReveal = new BoundedAnimation(0.0F, 12.5F, ArrowsUtils.f_19100);
    private ItemStack amberUseStack = ItemStack.EMPTY;
+   private final BoundedAnimation nebulaEquipReveal = new BoundedAnimation(0.0F, 12.5F, ArrowsUtils.f_19100);
+   private final ItemStack[] nebulaEquipCache = {ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY, ItemStack.EMPTY};
    private float amberUseProgress;
+   private float amberUseDuration;
    private final DecimalFormat f_18393;
    private final CopyOnWriteArrayList<TargetHudHudElement.OEfroLbLOcB56zRr> f_18394;
    private Entity f_18395;
@@ -111,6 +120,11 @@ public class TargetHudHudElement extends HudElement implements HudRenderOption {
    private float f_18407;
    private long f_18408;
    private final AhEvent2<AimAssistEvent> f_18409;
+   private final AhEvent2<AntiServerSwapEvent> totemPacketEvent = this::onTotemPacket;
+   private final CheckboxSetting totemCounter = new CheckboxSetting("Счётчик тотемов", true).m_822(() -> false);
+   private final Map<UUID, Integer> totemPops = new HashMap<>();
+   private Object totemWorld;
+   private final TextureSession.Class_6SoEwLZCu5bs5f6U totemIcon = new TextureSession.Class_6SoEwLZCu5bs5f6U(true);
    private static final String f_18410 = "TargetHud";
    private static final float f_18411 = 10.0F;
    private static final float f_18412 = 10.0F;
@@ -412,11 +426,28 @@ public class TargetHudHudElement extends HudElement implements HudRenderOption {
    private static final String f_18707 = "3";
    private static final float AMBER_HEADER_HEIGHT = 67.0F;
    private static final float AMBER_HEIGHT = 98.0F;
+   private static final float VOLT_CARD_HEIGHT = 52.0F;
+   private static final float VOLT_GAP = 3.0F;
+   private static final float VOLT_HEIGHT = VOLT_CARD_HEIGHT + VOLT_GAP + HudAppearance.VOLT_CHIP;
+   private static final float VOLT_FACE = 36.0F;
+   private static final float VOLT_TEXT_X = 52.0F;
+   private static final int VOLT_ABSORPTION = 0xFFF2C94C;
+   private static final EquipmentSlot[] VOLT_EQUIPMENT = {
+      EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND, EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
+   };
    private static final float AMBER_DETAILS_X = 57.0F;
    private static final float AMBER_SLOT_SIZE = 22.0F;
    private static final float AMBER_USE_SIZE = 38.0F;
    private static final float AMBER_USE_GAP = 4.0F;
    private static final int AMBER_USE_GREEN = 0xFF52DB83;
+   private static final float NEBULA_CARD_HEIGHT = 56.0F;
+   private static final float NEBULA_GAP = 3.0F;
+   private static final float NEBULA_CHIP = 24.0F;
+   private static final float NEBULA_HEIGHT = NEBULA_CARD_HEIGHT + NEBULA_GAP + NEBULA_CHIP;
+   private static final float NEBULA_USE_HEIGHT = 28.0F;
+   private static final float NEBULA_FACE = 38.0F;
+   private static final float NEBULA_TEXT_X = 56.0F;
+   private static final int NEBULA_ABSORPTION = 0xFFFFD36B;
    private static final EquipmentSlot[] AMBER_EQUIPMENT = {
       EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET, EquipmentSlot.OFFHAND
    };
@@ -497,7 +528,8 @@ public class TargetHudHudElement extends HudElement implements HudRenderOption {
       this.f_18393 = new DecimalFormat(f_18424, new DecimalFormatSymbols(Locale.US));
       this.f_18394 = new CopyOnWriteArrayList<>();
       this.f_18395 = null;
-      this.f_18396 = new TextureSession.Class_6SoEwLZCu5bs5f6U[6];
+      // Six equipment slots plus one for the item the target is eating.
+      this.f_18396 = new TextureSession.Class_6SoEwLZCu5bs5f6U[7];
       this.f_18397 = ItemStack.EMPTY;
       this.f_18398 = f_18425;
       this.f_18399 = f_18426;
@@ -522,6 +554,23 @@ public class TargetHudHudElement extends HudElement implements HudRenderOption {
       this.f_18727 = var9;
       this.f_18728 = var10;
       this.f_18385 = new EntityComponent14(f_18432, var2, var4, var5, var6, f_18433, var1, var3, f_18434);
+      this.f_18385.withTotemCounter(this.totemCounter);
+   }
+
+   public CheckboxSetting totemCounterSetting() { return this.totemCounter; }
+
+   private void onTotemPacket(AntiServerSwapEvent event) {
+      if (!(event.m_5619() instanceof ClientboundEntityEventPacket packet) || (packet.getEventId() != 35 && packet.getEventId() != 3)) return;
+      var world = f_11537.level;
+      if (world == null) return;
+      f_11537.execute(() -> {
+         if (f_11537.level != world) return;
+         if (this.totemWorld != world) { this.totemPops.clear(); this.totemWorld = world; }
+         Entity entity = packet.getEntity(world);
+         if (!(entity instanceof Player)) return;
+         if (packet.getEventId() == 35) this.totemPops.merge(entity.getUUID(), 1, Integer::sum);
+         else this.totemPops.remove(entity.getUUID());
+      });
    }
 
    private void m_6219(float var1, float var2, boolean var3) {
@@ -547,6 +596,10 @@ public class TargetHudHudElement extends HudElement implements HudRenderOption {
    private float m_6221() {
       if (this.usesAmber()) {
          return AMBER_HEIGHT;
+      } else if (this.usesVolt()) {
+         return VOLT_HEIGHT;
+      } else if (this.usesNebula()) {
+         return NEBULA_CARD_HEIGHT + (NEBULA_GAP + NEBULA_CHIP) * this.nebulaEquipReveal.m_9288();
       } else if (this.f_18379.m_7568(f_18477)) {
          return f_18478;
       } else if (this.f_18379.m_7568(f_18707)) {
@@ -564,6 +617,14 @@ public class TargetHudHudElement extends HudElement implements HudRenderOption {
       if (this.usesAmber()) {
          float nameWidth = ArmorDurabilityUtils.m_9588().m_7383().m_2157(this.m_6243(var1), 17.0F, 0.0F);
          return Math.max(186.0F, AMBER_DETAILS_X + nameWidth + 11.0F);
+      }
+      if (this.usesVolt()) {
+         float nameWidth = var1 == null ? 0.0F : ArmorDurabilityUtils.m_9588().m_7383().m_2157(this.m_6243(var1), 14.0F, 0.0F);
+         return Math.max(170.0F, VOLT_TEXT_X + nameWidth + 52.0F);
+      }
+      if (this.usesNebula()) {
+         float nameWidth = var1 == null ? 0.0F : ArmorDurabilityUtils.m_9588().m_7383().m_2157(this.m_6243(var1), 14.0F, 0.0F);
+         return Math.max(178.0F, NEBULA_TEXT_X + nameWidth + 54.0F);
       }
       if (this.f_18379.m_7568(f_18707)) {
          return f_18708;
@@ -626,6 +687,10 @@ public class TargetHudHudElement extends HudElement implements HudRenderOption {
       if (var1 instanceof LivingEntity var6) {
          if (this.usesAmber()) {
             this.renderAmberTarget(var6, var2, var3, var4);
+         } else if (this.usesVolt()) {
+            this.renderVoltTarget(var6, var2, var3, var4);
+         } else if (this.usesNebula()) {
+            this.renderNebulaTarget(var6, var2, var3, var4);
          } else if (this.f_18379.m_7568(f_18707)) {
             this.m_6251(var1, var6, var2, var3);
          } else if (this.f_18379.m_7568(f_18454)) {
@@ -731,6 +796,265 @@ public class TargetHudHudElement extends HudElement implements HudRenderOption {
       }
    }
 
+   private void renderVoltTarget(LivingEntity target, float x, float y, float width) {
+      ScreenComponent5 font = ArmorDurabilityUtils.m_9588();
+      float health = this.m_6246(target);
+      float maxHealth = Math.max(1.0F, target.getMaxHealth());
+      float absorption = this.f_18728.m_8768() ? Math.max(0.0F, target.getAbsorptionAmount()) : 0.0F;
+      int tone = health / maxHealth <= 0.3F ? HudAppearance.VOLT_WARN : HudAppearance.VOLT_ACCENT;
+      String hp = this.f_18393.format(health);
+      String limit = "/ " + (Math.round(maxHealth) == maxHealth ? Integer.toString(Math.round(maxHealth)) : this.f_18393.format(maxHealth));
+      String distance = f_11537.player == null || f_11537.player == target
+         ? "" : this.f_18393.format(f_11537.player.distanceTo(target)) + " m";
+      float textX = x + VOLT_TEXT_X;
+      float right = x + width - 10.0F;
+      float opacity = 255.0F * this.f_18375.m_9288();
+      AimbotComponent5.m_4864(opacity);
+      ArrowsUtils2.m_5201(font);
+      try {
+         HudAppearance.drawVolt(x, y, width, VOLT_CARD_HEIGHT, 0.0F, 1.0F);
+         float faceX = x + 8.0F;
+         float faceY = y + (VOLT_CARD_HEIGHT - VOLT_FACE) * 0.5F;
+         ArrowsUtils2.m_5199(faceX, faceY, VOLT_FACE, VOLT_FACE, 5.0F, HudAppearance.VOLT_TRACK);
+         if (this.f_18384.m_8768()) {
+            ArrowsUtils2.m_5189(faceX, faceY, VOLT_FACE, VOLT_FACE, new Vector4f(5.0F),
+               new Vector4i(-1), target.hurtTime > 0 ? f_18374 : f_18373);
+         } else {
+            GpuTextureView face = TextureUtils.m_1608(target);
+            if (face != null) {
+               // Redden the face for the hurt flash instead of flashing the whole card.
+               int tint = target.hurtTime > 0 ? 0xFFFF9A8C : -1;
+               ArrowsUtils2.m_5209(faceX, faceY, VOLT_FACE, VOLT_FACE, new Vector4f(5.0F), new Vector4f(f_18549),
+                  new Vector4i(tint), face);
+            } else {
+               ArrowsUtils2.m_5186(font, "?", faceX + 13.0F, faceY + 9.0F, 18, HudAppearance.VOLT_MUTED);
+            }
+         }
+
+         float nameCenter = y + 15.0F;
+         ArrowsUtils2.m_5186(font, this.m_6243(target), textX, HudAppearance.voltTextY(nameCenter, 14), 14, HudAppearance.VOLT_TEXT);
+         if (!distance.isEmpty()) {
+            float distanceWidth = AimbotComponent5.m_4847(font, distance, 11);
+            ArrowsUtils2.m_5186(font, distance, right - distanceWidth, HudAppearance.voltTextY(nameCenter, 11) + 0.5F, 11,
+               HudAppearance.VOLT_MUTED);
+         }
+
+         float hpCenter = y + 30.0F;
+         ArrowsUtils2.m_5186(font, hp, textX, HudAppearance.voltTextY(hpCenter, 15), 15, tone);
+         float limitX = textX + AimbotComponent5.m_4847(font, hp, 15) + 3.0F;
+         ArrowsUtils2.m_5186(font, limit, limitX, HudAppearance.voltTextY(hpCenter, 11) + 1.0F, 11, HudAppearance.VOLT_MUTED);
+         if (absorption > 0.0F) {
+            String bonus = "+" + this.f_18393.format(absorption);
+            float bonusWidth = AimbotComponent5.m_4847(font, bonus, 11);
+            ArrowsUtils2.m_5186(font, bonus, right - bonusWidth, HudAppearance.voltTextY(hpCenter, 11) + 1.0F, 11, VOLT_ABSORPTION);
+         }
+
+         float barY = y + VOLT_CARD_HEIGHT - 12.0F;
+         float barWidth = right - textX;
+         HudAppearance.drawVoltBar(textX, barY, barWidth, 4.0F, this.f_18386.m_9288() / maxHealth, tone);
+         if (absorption > 0.0F) {
+            float gold = Math.clamp(this.f_18392.m_9288() / maxHealth, 0.0F, 1.0F);
+            if (gold > 0.01F) {
+               ArrowsUtils2.m_5199(textX, barY, barWidth * gold, 1.5F, 0.75F, VOLT_ABSORPTION);
+            }
+         }
+         this.drawVoltEquipment(target, x, y + VOLT_CARD_HEIGHT + VOLT_GAP);
+      } finally {
+         ArrowsUtils2.m_5193(font);
+         AimbotComponent5.m_4844();
+      }
+   }
+
+   private void renderNebulaTarget(LivingEntity target, float x, float y, float width) {
+      ScreenComponent5 font = ArmorDurabilityUtils.m_9588();
+      float health = this.m_6246(target);
+      float maxHealth = Math.max(1.0F, target.getMaxHealth());
+      float absorption = this.f_18728.m_8768() ? Math.max(0.0F, target.getAbsorptionAmount()) : 0.0F;
+      boolean low = health / maxHealth <= 0.3F;
+      int tone = low ? HudAppearance.NEBULA_WARN : HudAppearance.nebulaPrimary();
+      String hp = this.f_18393.format(health);
+      String limit = "/ " + (Math.round(maxHealth) == maxHealth ? Integer.toString(Math.round(maxHealth)) : this.f_18393.format(maxHealth));
+      String distance = f_11537.player == null || f_11537.player == target
+         ? "" : this.f_18393.format(f_11537.player.distanceTo(target)) + " m";
+      float textX = x + NEBULA_TEXT_X;
+      float right = x + width - 10.0F;
+      float opacity = 255.0F * this.f_18375.m_9288();
+      AimbotComponent5.m_4864(opacity);
+      ArrowsUtils2.m_5201(font);
+      try {
+         // Badge and equipment plate are drawn first so they slide out from underneath the card.
+         this.updateAmberUseBadge(target);
+         this.drawUseBadge(x, y, width, NEBULA_CARD_HEIGHT, opacity, 0xFF0B0A14, HudAppearance.NEBULA_TRACK,
+            HudAppearance.nebulaPrimary(), VOLT_EQUIPMENT.length);
+         this.drawNebulaEquipment(target, x, y + NEBULA_CARD_HEIGHT, opacity);
+
+         HudAppearance.drawNebula(x, y, width, NEBULA_CARD_HEIGHT, 11.0F, 1.0F);
+         float faceX = x + 9.0F;
+         float faceY = y + (NEBULA_CARD_HEIGHT - NEBULA_FACE) * 0.5F;
+         // Theme-gradient ring behind the face (corner order: bottom-left, bottom-right, top-right, top-left).
+         ArrowsUtils2.m_5220(faceX - 1.5F, faceY - 1.5F, NEBULA_FACE + 3.0F, NEBULA_FACE + 3.0F, new Vector4f(10.5F),
+            new Vector4i(HudAppearance.nebulaSecondary(), HudAppearance.nebulaSecondary(), HudAppearance.nebulaPrimary(),
+               HudAppearance.nebulaPrimary()));
+         ArrowsUtils2.m_5199(faceX, faceY, NEBULA_FACE, NEBULA_FACE, 9.0F, 0xFF0B0A14);
+         if (this.f_18384.m_8768()) {
+            ArrowsUtils2.m_5189(faceX, faceY, NEBULA_FACE, NEBULA_FACE, new Vector4f(9.0F),
+               new Vector4i(-1), target.hurtTime > 0 ? f_18374 : f_18373);
+         } else {
+            GpuTextureView face = TextureUtils.m_1608(target);
+            if (face != null) {
+               int tint = target.hurtTime > 0 ? 0xFFFF9A8C : -1;
+               ArrowsUtils2.m_5209(faceX, faceY, NEBULA_FACE, NEBULA_FACE, new Vector4f(9.0F), new Vector4f(f_18549),
+                  new Vector4i(tint), face);
+            } else {
+               ArrowsUtils2.m_5186(font, "?", faceX + 14.0F, faceY + 10.0F, 18, HudAppearance.NEBULA_MUTED);
+            }
+         }
+
+         float nameCenter = y + 16.0F;
+         ArrowsUtils2.m_5186(font, this.m_6243(target), textX, HudAppearance.voltTextY(nameCenter, 14), 14, HudAppearance.NEBULA_TEXT);
+         if (this.totemWorld != f_11537.level) { this.totemPops.clear(); this.totemWorld = f_11537.level; }
+         if (this.totemCounter.m_8768()) {
+            String count = Integer.toString(this.totemPops.getOrDefault(target.getUUID(), 0));
+            float countWidth = AimbotComponent5.m_4847(font, count, 12);
+            ArrowsUtils2.m_5206(right - countWidth - 18.0F, y + 7.0F, 16.0F, 16.0F, new ItemStack(Items.TOTEM_OF_UNDYING), false, this.totemIcon);
+            ArrowsUtils2.m_5186(font, count, right - countWidth, HudAppearance.voltTextY(nameCenter, 12), 12, HudAppearance.NEBULA_TEXT);
+         } else if (!distance.isEmpty()) {
+            float distanceWidth = AimbotComponent5.m_4847(font, distance, 11);
+            ArrowsUtils2.m_5186(font, distance, right - distanceWidth, HudAppearance.voltTextY(nameCenter, 11) + 0.5F, 11,
+               HudAppearance.NEBULA_MUTED);
+         }
+
+         float hpCenter = y + 32.0F;
+         ArrowsUtils2.m_5186(font, hp, textX, HudAppearance.voltTextY(hpCenter, 15), 15, tone);
+         float limitX = textX + AimbotComponent5.m_4847(font, hp, 15) + 3.0F;
+         ArrowsUtils2.m_5186(font, limit, limitX, HudAppearance.voltTextY(hpCenter, 11) + 1.0F, 11, HudAppearance.NEBULA_MUTED);
+         if (absorption > 0.0F) {
+            String bonus = "+" + this.f_18393.format(absorption);
+            float bonusWidth = AimbotComponent5.m_4847(font, bonus, 11);
+            ArrowsUtils2.m_5186(font, bonus, right - bonusWidth, HudAppearance.voltTextY(hpCenter, 11) + 1.0F, 11, NEBULA_ABSORPTION);
+         }
+
+         float barY = y + NEBULA_CARD_HEIGHT - 13.0F;
+         float barWidth = right - textX;
+         float ratio = this.f_18386.m_9288() / maxHealth;
+         if (low) {
+            HudAppearance.drawNebulaBar(textX, barY, barWidth, 5.0F, ratio, HudAppearance.NEBULA_WARN, HudAppearance.NEBULA_WARN);
+         } else {
+            HudAppearance.drawNebulaBar(textX, barY, barWidth, 5.0F, ratio);
+         }
+         if (absorption > 0.0F) {
+            float gold = Math.clamp(this.f_18392.m_9288() / maxHealth, 0.0F, 1.0F);
+            if (gold > 0.01F) {
+               ArrowsUtils2.m_5199(textX, barY, barWidth * gold, 2.0F, 1.0F, NEBULA_ABSORPTION);
+            }
+         }
+      } finally {
+         ArrowsUtils2.m_5193(font);
+         AimbotComponent5.m_4844();
+      }
+   }
+
+   /** Equipment plate: hidden while the target holds nothing, otherwise slides down from under the card showing only worn items. */
+   private void drawNebulaEquipment(LivingEntity target, float x, float cardBottom, float opacity) {
+      boolean any = false;
+      for (EquipmentSlot slot : VOLT_EQUIPMENT) {
+         if (!target.getItemBySlot(slot).isEmpty()) {
+            any = true;
+            break;
+         }
+      }
+      if (any) {
+         for (int i = 0; i < VOLT_EQUIPMENT.length; i++) {
+            ItemStack now = target.getItemBySlot(VOLT_EQUIPMENT[i]);
+            if (!ItemStack.isSameItemSameComponents(this.nebulaEquipCache[i], now) || this.nebulaEquipCache[i].getCount() != now.getCount()) {
+               this.nebulaEquipCache[i] = now.copy();
+            }
+         }
+      }
+      this.nebulaEquipReveal.m_9283(any ? 1.0F : 0.0F);
+      float reveal = this.nebulaEquipReveal.m_9288();
+      if (reveal <= 0.001F) {
+         if (!any) {
+            java.util.Arrays.fill(this.nebulaEquipCache, ItemStack.EMPTY);
+         }
+         return;
+      }
+      int count = 0;
+      for (ItemStack stack : this.nebulaEquipCache) {
+         if (!stack.isEmpty()) {
+            count++;
+         }
+      }
+      if (count == 0) {
+         return;
+      }
+      float cell = 16.0F;
+      float gap = 4.0F;
+      float pad = 8.0F;
+      float height = NEBULA_CHIP;
+      float width = pad * 2.0F + cell * count + gap * (count - 1);
+      float y = cardBottom + NEBULA_GAP - (1.0F - reveal) * (height + NEBULA_GAP);
+      AimbotComponent5.m_4864(opacity * reveal);
+      try {
+         HudAppearance.drawNebulaChip(x, y, width, height, 1.0F);
+         float left = x + pad;
+         float top = y + (height - cell) * 0.5F;
+         for (int i = 0; i < VOLT_EQUIPMENT.length; i++) {
+            ItemStack stack = this.nebulaEquipCache[i];
+            if (stack.isEmpty()) {
+               continue;
+            }
+            ArrowsUtils2.m_5206(left, top, cell, cell, stack, false, this.f_18396[i]);
+            if (stack.isBarVisible()) {
+               ArrowsUtils2.m_5199(left + 2.0F, top + cell, 12.0F, 1.0F, 0.5F, 0xFF000000 | stack.getBarColor());
+            }
+            left += cell + gap;
+         }
+      } finally {
+         AimbotComponent5.m_4864(opacity);
+      }
+   }
+
+   private static String fitText(ScreenComponent5 font, String text, int size, float maxWidth) {
+      if (AimbotComponent5.m_4847(font, text, size) <= maxWidth) {
+         return text;
+      }
+      String ellipsis = "...";
+      int end = text.length();
+      while (end > 0 && AimbotComponent5.m_4847(font, text.substring(0, end) + ellipsis, size) > maxWidth) {
+         end--;
+      }
+      return end == 0 ? "" : text.substring(0, end) + ellipsis;
+   }
+
+   private void drawVoltEquipment(LivingEntity target, float x, float y) {
+      float cell = 16.0F;
+      float gap = 4.0F;
+      float pad = 7.0F;
+      float height = HudAppearance.VOLT_CHIP;
+      float width = pad * 2.0F + cell * VOLT_EQUIPMENT.length + gap * (VOLT_EQUIPMENT.length - 1) + 5.0F;
+      HudAppearance.drawVoltChip(x, y, width, height, 1.0F);
+      float left = x + pad;
+      for (int i = 0; i < VOLT_EQUIPMENT.length; i++) {
+         if (i == 2) {
+            // Thin rule between the hands and the armour pieces.
+            ArrowsUtils2.m_5199(left + 0.5F, y + 6.0F, 1.0F, height - 12.0F, 0.0F, HudAppearance.VOLT_TRACK);
+            left += 5.0F;
+         }
+         ItemStack stack = target.getItemBySlot(VOLT_EQUIPMENT[i]);
+         float top = y + (height - cell) * 0.5F;
+         if (stack.isEmpty()) {
+            ArrowsUtils2.m_5199(left + cell * 0.5F - 1.5F, y + height * 0.5F - 1.5F, 3.0F, 3.0F, 1.5F, HudAppearance.VOLT_TRACK);
+         } else {
+            ArrowsUtils2.m_5206(left, top, cell, cell, stack, false, this.f_18396[i]);
+            if (stack.isBarVisible()) {
+               ArrowsUtils2.m_5199(left + 2.0F, top + cell, 12.0F, 1.0F, 0.5F, 0xFF000000 | stack.getBarColor());
+            }
+         }
+         left += cell + gap;
+      }
+   }
+
    private void drawAmberEquipment(LivingEntity target, ScreenComponent5 font, float x, float y, float width) {
       float slotY = y + AMBER_HEADER_HEIGHT + 2.0F;
       float offhandX = x + width - AMBER_SLOT_SIZE - 9.0F;
@@ -767,6 +1091,7 @@ public class TargetHudHudElement extends HudElement implements HudRenderOption {
          }
          float partialTick = f_11537.getDeltaTracker().getGameTimeDeltaPartialTick(false);
          this.amberUseProgress = Math.clamp(target.getTicksUsingItem(partialTick) / duration, 0.0F, 1.0F);
+         this.amberUseDuration = duration;
       } else if (this.amberUseReveal.m_9288() < 0.001F) {
          this.amberUseStack = ItemStack.EMPTY;
          this.amberUseProgress = 0.0F;
@@ -774,6 +1099,10 @@ public class TargetHudHudElement extends HudElement implements HudRenderOption {
    }
 
    private void drawAmberUseBadge(float x, float y, float width, float opacity) {
+      this.drawUseBadge(x, y, width, AMBER_HEADER_HEIGHT, opacity, 0xFF111314, 0xFF344239, AMBER_USE_GREEN, AMBER_EQUIPMENT.length);
+   }
+
+   private void drawUseBadge(float x, float y, float width, float cardHeight, float opacity, int background, int track, int fill, int animIndex) {
       float reveal = this.amberUseReveal.m_9288();
       if (reveal <= 0.001F || this.amberUseStack.isEmpty()) {
          return;
@@ -784,14 +1113,13 @@ public class TargetHudHudElement extends HudElement implements HudRenderOption {
       float tucked = left ? x + 5.0F : x + width - AMBER_USE_SIZE - 5.0F;
       float extended = left ? x - AMBER_USE_SIZE - AMBER_USE_GAP : x + width + AMBER_USE_GAP;
       float badgeX = tucked + (extended - tucked) * reveal;
-      float badgeY = y + (AMBER_HEADER_HEIGHT - AMBER_USE_SIZE) * 0.5F;
+      float badgeY = y + (cardHeight - AMBER_USE_SIZE) * 0.5F;
       AimbotComponent5.m_4864(opacity * reveal);
       try {
-         ArrowsUtils2.m_5199(badgeX, badgeY, AMBER_USE_SIZE, AMBER_USE_SIZE, AMBER_USE_SIZE * 0.5F, 0xFF111314);
-         ArrowsUtils2.m_5191(badgeX, badgeY, AMBER_USE_SIZE, 2.5F, 1.0F, 0xFF344239);
-         ArrowsUtils2.m_5191(badgeX, badgeY, AMBER_USE_SIZE, 2.5F, this.amberUseProgress, AMBER_USE_GREEN);
-         ArrowsUtils2.m_5206(badgeX + 8.0F, badgeY + 8.0F, 22.0F, 22.0F, this.amberUseStack, false,
-            this.f_18396[AMBER_EQUIPMENT.length]);
+         ArrowsUtils2.m_5199(badgeX, badgeY, AMBER_USE_SIZE, AMBER_USE_SIZE, AMBER_USE_SIZE * 0.5F, background);
+         ArrowsUtils2.m_5191(badgeX, badgeY, AMBER_USE_SIZE, 2.5F, 1.0F, track);
+         ArrowsUtils2.m_5191(badgeX, badgeY, AMBER_USE_SIZE, 2.5F, this.amberUseProgress, fill);
+         ArrowsUtils2.m_5206(badgeX + 8.0F, badgeY + 8.0F, 22.0F, 22.0F, this.amberUseStack, false, this.f_18396[animIndex]);
       } finally {
          AimbotComponent5.m_4864(opacity);
       }
@@ -801,6 +1129,8 @@ public class TargetHudHudElement extends HudElement implements HudRenderOption {
       this.amberUseReveal.m_9281(0.0F);
       this.amberUseStack = ItemStack.EMPTY;
       this.amberUseProgress = 0.0F;
+      this.nebulaEquipReveal.m_9281(0.0F);
+      java.util.Arrays.fill(this.nebulaEquipCache, ItemStack.EMPTY);
    }
 
    private void m_6227(Entity var1, float var2, float var3) {
@@ -1058,7 +1388,7 @@ public class TargetHudHudElement extends HudElement implements HudRenderOption {
          float var5 = this.m_3993();
          LivingEntity var6 = DimasikClient.m_9057().m_9049().m_2801().m_3576().m_1114();
          Entity var7 = this.m_6232(var6);
-         if (!this.amberUseStack.isEmpty() && (!this.usesAmber() || var7 != null && var7 != this.f_18395)) {
+         if (!this.amberUseStack.isEmpty() && (!this.usesAmber() && !this.usesNebula() || var7 != null && var7 != this.f_18395)) {
             this.clearAmberUseBadge();
          }
          float var8 = var7 != null ? 1.0F : 0.0F;

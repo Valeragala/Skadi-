@@ -1,5 +1,10 @@
 package dev.dimasik.client.system.visual;
 
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import com.mojang.blaze3d.textures.GpuSampler;
+import dev.dimasik.client.system.graphics.TextureComponent8;
+import dev.dimasik.client.system.graphics.TextureComponent;
+import dev.dimasik.client.module.misc.Optimization;
 import dev.dimasik.client.system.combat.AimbotComponent5;
 import dev.dimasik.client.system.core.MinecraftContext;
 import dev.dimasik.client.system.graphics.TextureComponent5;
@@ -45,6 +50,23 @@ public class ColorComponent4 implements MinecraftContext, PictureAccess {
    public static final int HUD_GLASS = 14;
    public static final int HUD_BADGE_GLASS = 15;
    public static final int HUD_AMBER = 16;
+   public static final int HUD_VOLT = 17;
+   public static final int HUD_NEBULA = 18;
+   public static final int HUD_NEBULA_GLASS = 19;
+   /** Жидкое стекло: блюр + преломление сцены, захват кадра обновляется на каждом сбросе. */
+   public static final int LIQUID_GLASS = 20;
+   public static final int MENU_WAVES = 21;
+   public static final int MENU_TOPO = 22;
+   /** Layered panel shadow in one quad: {@link #SOFT_SHADOW} has a layer per pixel, {@link #SPARSE_SHADOW} per two. */
+   public static final int SOFT_SHADOW = 23;
+   public static final int SPARSE_SHADOW = 26;
+   /** Same edges as core/rect and core/outline: fractional size and radius, no smoothing without rounding. */
+   public static final int EXACT_RECT = 24;
+   public static final int EXACT_OUTLINE = 25;
+   private static final float EXACT_SIZE_SCALE = 8.0F;
+   private static final float EXACT_RADIUS_SCALE = 64.0F;
+   private static final float EXACT_TEXTURE_OFFSET = 64.0F;
+   private static final int SHARP_TEXT = 256;
    private final Map<ScreenComponent5, Integer> f_12249 = new HashMap<>();
    private final VertexFormat f_12250;
    private final RenderPipeline f_12251;
@@ -55,11 +77,17 @@ public class ColorComponent4 implements MinecraftContext, PictureAccess {
    private final Supplier<TextureTarget> f_12256;
    private final RenderTarget f_12257;
    private final List<GpuTextureView> f_12258;
-   private final List<FilterMode> f_12259;
+   private final List<GpuSampler> f_12259;
    private int f_12260;
    private boolean f_12261;
    private boolean f_12262;
    private boolean f_12263;
+   /** Liquid glass refracts fine detail and needs the full-size scene copy. */
+   private boolean fullSceneNeeded;
+   private boolean quarterSceneReady;
+   private boolean flushing;
+   /** True for the batch of {@link HudBatch}: it never draws items or atlas sprites. */
+   private final boolean direct;
    private GpuTextureView f_12264;
    private final AmbienceSession3 f_12265;
    private BufferBuilder f_12266;
@@ -129,6 +157,7 @@ public class ColorComponent4 implements MinecraftContext, PictureAccess {
       if (this.f_12260 <= 0) {
          this.f_12260 = 1;
          this.f_12263 = false;
+         this.quarterSceneReady = false;
          this.f_12249.clear();
          this.f_12255.m_5058();
          int var7 = 0;
@@ -295,8 +324,9 @@ public class ColorComponent4 implements MinecraftContext, PictureAccess {
 
    public void m_4424(float var1, float var2, float var3, float var4, float var5, int var6, Vector4f var7, Vector4i var8) {
       if (!(var3 <= 0.0F) && !(var4 <= 0.0F) && !(AimbotComponent5.m_4821() <= 0.0F) && (var8.x | var8.y | var8.z | var8.w) >>> 24 != 0) {
-         this.f_12261 |= var6 == 9;
-         this.f_12262 |= var6 == 11 || (var6 >= WATERMARK_GLASS && var6 <= HUD_BADGE_GLASS && var5 > 0.0F);
+         this.f_12261 |= var6 == 9 || var6 == LIQUID_GLASS;
+         this.fullSceneNeeded |= var6 == LIQUID_GLASS;
+         this.f_12262 |= var6 == 11 || (var6 >= WATERMARK_GLASS && var6 <= HUD_BADGE_GLASS && var5 > 0.0F) || var6 == HUD_NEBULA_GLASS;
          float var9 = 2.0F / Minecraft.getInstance().getWindow().getScreenWidth() * var3;
          float var10 = 2.0F / Minecraft.getInstance().getWindow().getScreenHeight() * var4;
          float var11 = f_12290 + var1 * 2.0F / Minecraft.getInstance().getWindow().getScreenWidth();
@@ -432,6 +462,8 @@ public class ColorComponent4 implements MinecraftContext, PictureAccess {
          this.f_12261 = false;
          this.f_12262 = false;
          this.f_12263 = false;
+         this.fullSceneNeeded = false;
+         this.quarterSceneReady = false;
          this.f_12249.clear();
          this.f_12264 = null;
          this.f_12258.clear();
@@ -511,6 +543,8 @@ public class ColorComponent4 implements MinecraftContext, PictureAccess {
       this.f_12261 = false;
       this.f_12262 = false;
       this.f_12263 = false;
+      this.fullSceneNeeded = false;
+      this.quarterSceneReady = false;
       this.f_12249.clear();
       this.f_12264 = null;
       this.f_12258.clear();
@@ -522,12 +556,36 @@ public class ColorComponent4 implements MinecraftContext, PictureAccess {
    }
 
    public void m_4436(ScreenComponent5... var1) {
+      // Opening a render pass flushes HudBatch, which may be this very batch.
+      if (!this.flushing) {
+         this.flushing = true;
+         try {
+            this.flushVertices(var1);
+         } finally {
+            this.flushing = false;
+         }
+      }
+   }
+
+   private void flushVertices(ScreenComponent5... var1) {
       if (this.f_12266.vertices > 0) {
-         this.f_12255.m_5060();
-         this.f_12254.m_7320(4);
+         if (!this.direct) {
+            // Items are rendered into the atlas with the game's own renderer, which must not be interrupted by another flush.
+            HudBatch.flush();
+            this.f_12255.m_5060();
+            this.f_12254.m_7320(4);
+         }
+
          CommandEncoder var2 = RenderSystem.getDevice().createCommandEncoder();
          GpuTextureView var3 = this.f_12254.m_7318().getTextureView();
-         if (this.f_12261 || this.f_12262) {
+         if ((this.f_12261 || this.f_12262) && !this.fullSceneNeeded && Optimization.fastBlur()) {
+            if (this.f_12261 || !this.quarterSceneReady) {
+               SceneBlur.capture(var2, this.f_12257);
+               this.quarterSceneReady = true;
+            }
+
+            var3 = SceneBlur.view();
+         } else if (this.f_12261 || this.f_12262) {
             TextureTarget var4 = this.f_12256.get();
             if (var4.width != this.f_12257.width || var4.height != this.f_12257.height) {
                var4.resize(this.f_12257.width, this.f_12257.height);
@@ -552,7 +610,7 @@ public class ColorComponent4 implements MinecraftContext, PictureAccess {
          }
 
          for (int var14 = 0; var14 < this.f_12258.size(); var14++) {
-            var13.bindTexture("Sampler" + var5, this.f_12258.get(var14), RenderSystem.getSamplerCache().getClampToEdge(this.f_12259.get(var14)));
+            var13.bindTexture("Sampler" + var5, this.f_12258.get(var14), this.f_12259.get(var14));
             var5++;
          }
 
@@ -576,6 +634,7 @@ public class ColorComponent4 implements MinecraftContext, PictureAccess {
             this.f_12266 = this.m_4423();
             this.f_12261 = false;
             this.f_12262 = false;
+            this.fullSceneNeeded = false;
             this.f_12264 = null;
             this.f_12258.clear();
             this.f_12259.clear();
@@ -584,22 +643,26 @@ public class ColorComponent4 implements MinecraftContext, PictureAccess {
    }
 
    public void m_4437(ScreenComponent5 var1, Component var2, float var3, float var4, int var5, int var6, float var7, float var8) {
-      Integer var9 = this.f_12249.get(var1);
-      if (var9 != null) {
-         float var10 = var4 + var1.m_7383().m_2151().m_4106() * var5;
-         float[] var11 = new float[]{var3};
-         int var12 = var6 >>> 24;
-         float var13 = var3 + var7;
-         float var14 = Math.max(var3, var13 - var8);
-         var2.visit((var10x, var11x) -> {
-            if (!var11x.isEmpty()) {
-               int var12x = var10x.getColor() == null ? var6 : this.m_4426(var10x.getColor().getValue(), var12);
-               var11[0] = this.m_4429(var1, this.f_12266, var11x, var11[0], var10, var5, var9, var12x, var12, var14, var13);
-            }
-
-            return Optional.empty();
-         }, Style.EMPTY);
+      Integer slot = this.f_12249.get(var1);
+      if (slot != null) {
+         this.styledText(var1, var2, var3, var4, var5, var6, var7, var8, slot);
       }
+   }
+
+   private void styledText(ScreenComponent5 var1, Component var2, float var3, float var4, int var5, int var6, float var7, float var8, int var9) {
+      float var10 = var4 + var1.m_7383().m_2151().m_4106() * var5;
+      float[] var11 = new float[]{var3};
+      int var12 = var6 >>> 24;
+      float var13 = var3 + var7;
+      float var14 = Math.max(var3, var13 - var8);
+      var2.visit((var10x, var11x) -> {
+         if (!var11x.isEmpty()) {
+            int var12x = var10x.getColor() == null ? var6 : this.m_4426(var10x.getColor().getValue(), var12);
+            var11[0] = this.m_4429(var1, this.f_12266, var11x, var11[0], var10, var5, var9, var12x, var12, var14, var13);
+         }
+
+         return Optional.empty();
+      }, Style.EMPTY);
    }
 
    public void m_4438(float var1, float var2, float var3, float var4, float var5, int var6, float var7, int var8) {
@@ -626,7 +689,7 @@ public class ColorComponent4 implements MinecraftContext, PictureAccess {
                }
 
                this.f_12258.add(var8);
-               this.f_12259.add(var10);
+               this.f_12259.add(RenderSystem.getSamplerCache().getClampToEdge(var10));
                var11 = this.f_12249.size() + this.f_12258.size() - 1;
             }
          } else {
@@ -687,7 +750,143 @@ public class ColorComponent4 implements MinecraftContext, PictureAccess {
       return var3 & 0xFF | (var4 & 0xFF) << 8;
    }
 
+   /** A second batch over the same atlases and pipelines; it is flushed by {@link HudBatch}. */
+   public ColorComponent4(ColorComponent4 shared) {
+      this.direct = true;
+      this.f_12250 = shared.f_12250;
+      this.f_12251 = shared.f_12251;
+      this.f_12252 = shared.f_12252;
+      this.f_12253 = this.f_12251;
+      this.f_12254 = shared.f_12254;
+      this.f_12255 = shared.f_12255;
+      this.f_12256 = shared.f_12256;
+      this.f_12257 = shared.f_12257;
+      this.f_12258 = new ArrayList<>();
+      this.f_12259 = new ArrayList<>();
+      this.f_12265 = new AmbienceSession3(f_12276 / 4);
+      this.f_12266 = this.m_4423();
+   }
+
+   /** Whether size and radius survive the packing of the exact shapes. */
+   public static boolean fitsExact(float width, float height, float radius) {
+      return width * EXACT_SIZE_SCALE <= 32767.0F && height * EXACT_SIZE_SCALE <= 32767.0F && radius >= 0.0F && radius * EXACT_RADIUS_SCALE <= 32767.0F;
+   }
+
+   public void exactShape(int shape, float x, float y, float width, float height, float radius, float thickness, Vector4i colors) {
+      this.exactQuad(x, y, width, height, radius, thickness, 0.0F, shape, 0.0F, shape, colors);
+   }
+
+   public void exactTexture(
+      float x, float y, float width, float height, float radius, Vector4f uv, Vector4i colors, Identifier id, FilterMode filter
+   ) {
+      AbstractTexture texture = TextureComponent8.m_5288(id);
+      GpuTextureView view = texture.getTextureView();
+      GpuSampler sampler = filter == null ? texture.getSampler() : RenderSystem.getSamplerCache().getClampToEdge(filter);
+      int index = -1;
+      for (int i = 0; i < this.f_12258.size(); i++) {
+         if (this.f_12258.get(i) == view && this.f_12259.get(i) == sampler) {
+            index = i;
+            break;
+         }
+      }
+
+      if (index < 0) {
+         if (this.f_12249.size() + this.f_12258.size() >= 7) {
+            this.flush();
+         }
+
+         index = this.f_12258.size();
+         this.f_12258.add(view);
+         this.f_12259.add(sampler);
+      }
+
+      float base = EXACT_TEXTURE_OFFSET + (this.f_12249.size() + index) * 2.0F;
+      this.exactQuad(x, y, width, height, radius, 0.0F, base + uv.x, 4.0F + uv.y, base + uv.x + uv.z, 4.0F + uv.y + uv.w, colors);
+   }
+
+   /** Colours keep the corner order of core/rect, which differs from the vertex order of the batch. */
+   private void exactQuad(
+      float x, float y, float width, float height, float radius, float thickness, float u0, float v0, float u1, float v1, Vector4i colors
+   ) {
+      float alpha = AimbotComponent5.m_4821() / 255.0F;
+      if (!(width > 0.0F) || !(height > 0.0F) || !(alpha > 0.0F) || (colors.x | colors.y | colors.z | colors.w) >>> 24 == 0) {
+         return;
+      }
+
+      float screenWidth = f_11537.getWindow().getScreenWidth();
+      float screenHeight = f_11537.getWindow().getScreenHeight();
+      float left = x * 2.0F / screenWidth - 1.0F;
+      float right = left + width * 2.0F / screenWidth;
+      float top = 1.0F - y * 2.0F / screenHeight;
+      float bottom = top - height * 2.0F / screenHeight;
+      int packedRadius = Math.round(radius * EXACT_RADIUS_SCALE);
+      int packedThickness = Math.round(thickness * EXACT_RADIUS_SCALE);
+      int packedWidth = Math.round(width * EXACT_SIZE_SCALE);
+      int packedHeight = Math.round(height * EXACT_SIZE_SCALE);
+      this.exactVertex(left, bottom, u0, v1, colors.x, alpha, packedRadius, packedThickness, packedHeight, packedWidth);
+      this.exactVertex(right, bottom, u1, v1, colors.z, alpha, packedRadius, packedThickness, packedHeight, packedWidth);
+      this.exactVertex(right, top, u1, v0, colors.w, alpha, packedRadius, packedThickness, packedHeight, packedWidth);
+      this.exactVertex(left, top, u0, v0, colors.y, alpha, packedRadius, packedThickness, packedHeight, packedWidth);
+   }
+
+   private void exactVertex(
+      float x, float y, float u, float v, int color, float alpha, int radius, int thickness, int height, int width
+   ) {
+      Vector4f rgba = AmbienceUtils.m_2298(color);
+      this.f_12266
+         .addVertex(AimbotComponent5.m_4853(), x, y, 0.0F)
+         .setUv(u, v)
+         .setColor(rgba.x, rgba.y, rgba.z, rgba.w * alpha)
+         .setUv1(radius, thickness)
+         .setUv2(height, width);
+   }
+
+   /** {@code spread} is the distance covered by the old stack of layers, whose sum the shader evaluates directly. */
+   public void shadow(float x, float y, float width, float height, Vector4f radius, float spread, int color, boolean sparse) {
+      this.m_4427(
+         x - spread,
+         y - spread,
+         width + spread * 2.0F,
+         height + spread * 2.0F,
+         spread,
+         sparse ? SPARSE_SHADOW : SOFT_SHADOW,
+         radius,
+         color
+      );
+   }
+
+   private int fontSlot(ScreenComponent5 font) {
+      Integer slot = this.f_12249.get(font);
+      if (slot == null) {
+         // Texture slots follow the fonts, so a new font cannot join while textures are collected.
+         if (!this.f_12258.isEmpty() || this.f_12249.size() >= 5) {
+            this.flush();
+         }
+
+         if (this.f_12249.size() >= 5) {
+            this.f_12249.clear();
+         }
+
+         slot = this.f_12249.size();
+         this.f_12249.put(font, slot);
+      }
+
+      return slot;
+   }
+
+   /** Text with the edges of core/font, which are sharper than those of the batch. */
+   public void directText(ScreenComponent5 font, String text, float x, float y, float size, int color) {
+      int slot = this.fontSlot(font) | SHARP_TEXT;
+      TextureComponent glyphs = font.m_7383();
+      glyphs.m_2148(this.f_12266, text, size, glyphs.m_2149().m_4101(), slot, 0.0F, x, y + glyphs.m_2151().m_4106() * size, color);
+   }
+
+   public void directText(ScreenComponent5 font, Component text, float x, float y, int size, int color) {
+      this.styledText(font, text, x, y, size, color, Float.NaN, Float.NaN, this.fontSlot(font) | SHARP_TEXT);
+   }
+
    public ColorComponent4() {
+      this.direct = false;
       this.f_12250 = VertexFormat.builder(0)
          .addAttribute(f_12267, GpuFormat.RGB32_FLOAT)
          .addAttribute(f_12268, GpuFormat.RGBA8_UNORM)

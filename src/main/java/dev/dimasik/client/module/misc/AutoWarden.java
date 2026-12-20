@@ -9,6 +9,9 @@ import dev.dimasik.client.module.Module;
 import dev.dimasik.client.module.render.WardenESP;
 import dev.dimasik.client.setting.impl.CheckboxSetting;
 import dev.dimasik.client.setting.impl.MultiChoiceSetting;
+import dev.dimasik.client.setting.impl.SliderSetting;
+import dev.dimasik.client.system.combat.AimAssistEvent;
+import dev.dimasik.client.system.feature.AutoWardenSP;
 import dev.dimasik.client.system.core.ModuleEntry;
 import dev.dimasik.client.system.rotation.AppleFarmerRotation;
 import dev.dimasik.client.system.core.ElapsedTimer;
@@ -72,6 +75,15 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 public final class AutoWarden extends Module {
+   private static final String MODE_FT = "FT";
+   private static final String MODE_SP = "SP";
+   private final MultiChoiceSetting mode;
+   private final SliderSetting spClanHome;
+   private final SliderSetting spOpenDistance;
+   private final AutoWardenSP sp;
+   private final List<Integer> spAnarchies;
+   private final AhEvent2<AimAssistEvent> spHudListener;
+   private String activeMode;
    private final CheckboxSetting f_12106;
    private final CheckboxSetting f_12107;
    private final MultiChoiceSetting f_12108;
@@ -218,6 +230,7 @@ public final class AutoWarden extends Module {
    private static final double f_12233 = 5.0;
    private static final double f_12234 = 0.0025;
    private static final String f_12235 = "Anarchies";
+   private static final String SP_ANARCHIES_KEY = "AnarchiesSP";
    private static final String f_12236 = "Anarchies";
    private static final String f_12237 = "Anarchies";
 
@@ -325,6 +338,13 @@ public final class AutoWarden extends Module {
             this.f_12109.add(var3.getAsInt());
          }
       }
+
+      this.spAnarchies.clear();
+      if (var1 != null && var1.has(SP_ANARCHIES_KEY)) {
+         for (JsonElement element : var1.getAsJsonArray(SP_ANARCHIES_KEY)) {
+            this.spAnarchies.add(element.getAsInt());
+         }
+      }
    }
 
    private boolean m_4341() {
@@ -381,6 +401,15 @@ public final class AutoWarden extends Module {
    }
 
    private void m_4349(AhEvent3 var1) {
+      if (this.syncMode()) {
+         if (f_11537.player != null && f_11537.options.keyShift.isDown() && f_11537.options.keyJump.isDown()) {
+            this.m_777();
+         } else {
+            this.sp.onTick();
+         }
+         return;
+      }
+
       if (f_11537.gui.screen() instanceof DeathScreen && f_11537.player != null && f_11537.player.tickCount >= 5) {
          f_11537.player.respawn();
       }
@@ -467,6 +496,11 @@ public final class AutoWarden extends Module {
    }
 
    private void m_4350(AntiServerSwapEvent var1) {
+      if (MODE_SP.equals(this.activeMode)) {
+         this.sp.onPacket(var1.m_5619());
+         return;
+      }
+
       if (var1.m_5619() instanceof ClientboundSoundPacket var2 && f_11537.player != null) {
          SoundEvent var10 = (SoundEvent)var2.getSound().value();
          String var11 = var10.location().getPath();
@@ -500,7 +534,46 @@ public final class AutoWarden extends Module {
    }
 
    public List<Integer> m_4351() {
-      return this.f_12109;
+      return this.isSpSelected() ? this.spAnarchies : this.f_12109;
+   }
+
+   private boolean isSpSelected() {
+      return this.mode.m_7568(MODE_SP);
+   }
+
+   /** Перемикає режим на льоту, якщо його змінили під час роботи. Returns true when SP is active. */
+   private boolean syncMode() {
+      String selected = this.isSpSelected() ? MODE_SP : MODE_FT;
+      if (!selected.equals(this.activeMode)) {
+         this.deactivateMode();
+         this.activateMode(selected);
+      }
+      return MODE_SP.equals(this.activeMode);
+   }
+
+   private void activateMode(String selected) {
+      this.activeMode = selected;
+      if (MODE_SP.equals(selected)) {
+         AiTesterUtils.m_6731(f_12135);
+         this.sp.enable();
+      } else {
+         this.enableFt();
+      }
+   }
+
+   private void deactivateMode() {
+      if (MODE_SP.equals(this.activeMode)) {
+         this.sp.disable();
+      } else if (MODE_FT.equals(this.activeMode)) {
+         this.disableFt();
+      }
+      this.activeMode = null;
+   }
+
+   private void renderSpHud(AimAssistEvent event) {
+      if (MODE_SP.equals(this.activeMode)) {
+         this.sp.renderHud(event.m_6083());
+      }
    }
 
    private void m_4352(ContainerScreen var1) {
@@ -760,6 +833,11 @@ public final class AutoWarden extends Module {
 
    @Override
    public void m_732() {
+      this.deactivateMode();
+      super.m_732();
+   }
+
+   private void disableFt() {
       this.finishConsumable();
       this.m_4354(false);
       wardenbaritone.WardenControl.stop();
@@ -767,7 +845,6 @@ public final class AutoWarden extends Module {
       DimasikClient.m_9057().m_9049().m_2813().clearRotation(this.f_12113);
       DimasikClient.m_9057().m_9049().m_2813().clearRotation(this.f_12114);
       this.f_12126 = false;
-      super.m_732();
    }
 
    private boolean m_4373() {
@@ -780,6 +857,11 @@ public final class AutoWarden extends Module {
 
    @Override
    public void m_778() {
+      this.activateMode(this.isSpSelected() ? MODE_SP : MODE_FT);
+      super.m_778();
+   }
+
+   private void enableFt() {
       this.lootedChestVisits.clear();
       this.returnWithLoot = false;
       this.priorityKeyRetreat = false;
@@ -803,7 +885,6 @@ public final class AutoWarden extends Module {
       AiTesterUtils.m_6731(f_12135);
       wardenbaritone.Baritone.settings().avoidance.value = true;
       this.m_4354(true);
-      super.m_778();
    }
 
    private boolean m_4374(BlockPos var1) {
@@ -896,11 +977,17 @@ public final class AutoWarden extends Module {
 
    public AutoWarden() {
       super(f_12127, f_12128, Category.MISC);
-      this.f_12106 = new CheckboxSetting(f_12129, false);
-      this.f_12107 = new CheckboxSetting(f_12130, false);
+      this.mode = new MultiChoiceSetting("Режим", 0, new ModuleEntry(MODE_FT), new ModuleEntry(MODE_SP));
+      this.f_12106 = new CheckboxSetting(f_12129, false).m_822(() -> !this.isSpSelected());
+      this.f_12107 = new CheckboxSetting(f_12130, false).m_822(() -> !this.isSpSelected());
       this.f_12108 = new MultiChoiceSetting(
          f_12131, 1, new ModuleEntry(f_12132), new ModuleEntry(f_12133), new ModuleEntry(f_12134)
-      );
+      ).m_822(() -> !this.isSpSelected());
+      this.spClanHome = new SliderSetting("Дом клана", 1.0F, 1.0F, 9.0F).m_828(1.0F).m_822(this::isSpSelected);
+      this.spOpenDistance = new SliderSetting("Открывать от (сек)", 45.0F, 5.0F, 300.0F).m_828(1.0F).m_822(this::isSpSelected);
+      this.sp = new AutoWardenSP(() -> Math.round(this.spClanHome.m_8768()), () -> Math.round(this.spOpenDistance.m_8768()));
+      this.spAnarchies = this.sp.anarchies();
+      this.spHudListener = this::renderSpHud;
       this.f_12109 = new ArrayList<>();
       this.f_12110 = new HashMap<>();
       this.f_12111 = new HashMap<>();
@@ -912,7 +999,7 @@ public final class AutoWarden extends Module {
       this.f_12117 = this::m_4350;
       this.f_12119 = 1;
       this.f_12125 = AutoWarden.i1wIneDt6u4Ta10q.SAVE;
-      this.m_795(this.f_12106, this.f_12107, this.f_12108);
+      this.m_795(this.mode, this.f_12106, this.f_12107, this.f_12108, this.spClanHome, this.spOpenDistance);
    }
 
    private int m_4379() {
@@ -1070,6 +1157,11 @@ public final class AutoWarden extends Module {
       }
 
       var1.add(f_12235, var2);
+      JsonArray spList = new JsonArray();
+      for (int anarchy : this.spAnarchies) {
+         spList.add(anarchy);
+      }
+      var1.add(SP_ANARCHIES_KEY, spList);
       return var1;
    }
 

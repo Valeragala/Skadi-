@@ -61,6 +61,20 @@ dependencies {
     implementation 'dev.babbaj:nether-pathfinder:1.6'
     include 'dev.babbaj:nether-pathfinder:1.6'
     compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
+
+    // CodesFarm: HTML of the public Telegram web preview (t.me/s/<channel>).
+    implementation 'org.jsoup:jsoup:1.21.1'
+    include 'org.jsoup:jsoup:1.21.1'
+
+    // CodesFarm OCR. Transitives are pinned by hand: jna, commons-io and slf4j already
+    // ship with Minecraft, and the pdfbox / jboss-vfs branches of Tess4J are never
+    // reached by the BufferedImage OCR we run, so they stay out of the jar.
+    implementation('net.sourceforge.tess4j:tess4j:5.21.0') { transitive = false }
+    include('net.sourceforge.tess4j:tess4j:5.21.0') { transitive = false }
+    implementation('net.sourceforge.lept4j:lept4j:1.25.0') { transitive = false }
+    include('net.sourceforge.lept4j:lept4j:1.25.0') { transitive = false }
+    implementation('com.github.jai-imageio:jai-imageio-core:1.4.0') { transitive = false }
+    include('com.github.jai-imageio:jai-imageio-core:1.4.0') { transitive = false }
 }
 
 processResources {
@@ -115,6 +129,11 @@ publishing {
 }
 
 sourceSets {
+    ancientVerification {
+        java.srcDirs = ['work/verification-sources/ancientVerification/java']
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
     baritoneStubs {
         compileClasspath += sourceSets.main.compileClasspath
     }
@@ -125,6 +144,17 @@ sourceSets {
         java.srcDirs = ['work/verification-sources/combatVerification/java']
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+tasks.register('verifyAncientFarm', JavaExec) {
+    group = 'verification'
+    description = 'Checks flight routing, tunneling and retreat for AncientFarm.'
+    dependsOn tasks.named('ancientVerificationClasses')
+    classpath = sourceSets.ancientVerification.runtimeClasspath
+    mainClass = 'dev.dimasik.client.module.misc.AncientFlightCheck'
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(targetJavaVersion)
     }
 }
 
@@ -141,6 +171,7 @@ tasks.register('verifyCombat', JavaExec) {
 }
 
 tasks.named('check') {
+    dependsOn tasks.named('verifyAncientFarm')
     dependsOn tasks.named('verifyCombat')
 }
 
@@ -222,21 +253,6 @@ tasks.register('verifyNeuro', JavaExec) {
 tasks.named('check') {
     dependsOn tasks.named('verifyNeuro')
 }
-
-// Explicit opt-in: normal builds and Java-only users never need Python or network access.
-tasks.register('verifyNeuroPython', JavaExec) {
-    group = 'verification'
-    description = 'Checks PyTorch training and Java subprocess lifecycle; requires an installed Python environment.'
-    dependsOn tasks.named('neuroVerificationClasses')
-    classpath = sourceSets.neuroVerification.runtimeClasspath
-    mainClass = 'dev.dimasik.client.system.neural.NeuroPythonProcessTest'
-    args providers.gradleProperty('neuroPython').getOrElse(
-        file('run/config/skadi/neuro/python/.venv/Scripts/python.exe').absolutePath)
-    javaLauncher = javaToolchains.launcherFor {
-        languageVersion = JavaLanguageVersion.of(targetJavaVersion)
-    }
-}
-
 
 sourceSets {
     slowFallingVerification {
@@ -347,3 +363,114 @@ tasks.register('verifyRadminParty', JavaExec) {
     }
 }
 tasks.named('check') { dependsOn tasks.named('verifyRadminParty') }
+
+sourceSets {
+    noSlowVerification {
+        java.srcDirs = ['work/verification-sources/noSlowVerification/java']
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+tasks.register('verifyNoSlowMetadata', JavaExec) {
+    group = 'verification'
+    description = 'Checks the NoSlow Metadata multiplier rebuilt from use_effects item metadata and the event handback.'
+    dependsOn tasks.named('noSlowVerificationClasses')
+    classpath = sourceSets.noSlowVerification.runtimeClasspath
+    mainClass = 'dev.dimasik.client.system.movement.NoSlowMetadataTest'
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    }
+}
+tasks.named('check') { dependsOn tasks.named('verifyNoSlowMetadata') }
+
+tasks.register('verifyNoSlowReallyWorld2', JavaExec) {
+    group = 'verification'
+    description = 'Checks the NoSlow ReallyWorld2 schedule: warm-up, burst shape, vanilla gaps and the full speed share against test, SP3 and the old Reallyworld pattern.'
+    dependsOn tasks.named('noSlowVerificationClasses')
+    classpath = sourceSets.noSlowVerification.runtimeClasspath
+    mainClass = 'dev.dimasik.client.system.movement.NoSlowReallyWorld2Test'
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    }
+}
+tasks.named('check') { dependsOn tasks.named('verifyNoSlowReallyWorld2') }
+
+sourceSets {
+    codesVerification {
+        java.srcDirs = ['work/verification-sources/codesVerification/java']
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+tasks.register('verifyCodeParser', JavaExec) {
+    group = 'verification'
+    description = 'Checks CodesFarm parsing: codes, activations, reward, IP, drop timer, command whitelist and history.'
+    onlyIf { !sourceSets.codesVerification.allJava.isEmpty() }
+    dependsOn tasks.named('codesVerificationClasses')
+    classpath = sourceSets.codesVerification.runtimeClasspath
+    mainClass = 'dev.dimasik.client.system.codes.CodeParserRegressionTest'
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    }
+}
+tasks.named('check') { dependsOn tasks.named('verifyCodeParser') }
+
+sourceSets {
+    botsVerification {
+        java.srcDirs = ['work/verification-sources/botsVerification/java']
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+tasks.register('verifyBots', JavaExec) {
+    group = 'verification'
+    description = 'Checks the bot system: register/login command building, server hints, offline uuid and proxy parsing.'
+    onlyIf { !sourceSets.botsVerification.allJava.isEmpty() }
+    dependsOn tasks.named('botsVerificationClasses')
+    classpath = sourceSets.botsVerification.runtimeClasspath
+    mainClass = 'dev.dimasik.client.system.bot.BotAutoRegisterRegressionTest'
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(targetJavaVersion)
+    }
+}
+tasks.named('check') { dependsOn tasks.named('verifyBots') }
+
+sourceSets {
+    neuroTrajectoryVerification {
+        java.srcDirs = ['work/verification-sources/neuroTrajectoryVerification/java']
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+tasks.register('verifyNeuroTrajectory', JavaExec) {
+    group = 'verification'
+    description = 'Checks NeuroV2 New synthesis, batching, spectral noise and report diagnostics.'
+    dependsOn tasks.named('neuroTrajectoryVerificationClasses')
+    classpath = sourceSets.neuroTrajectoryVerification.runtimeClasspath
+    mainClass = 'dev.dimasik.client.system.neural.v2.trajectory.PointerTrajectoryTest'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(targetJavaVersion) }
+}
+
+tasks.register('reportProceduralTrajectory', JavaExec) {
+    group = 'verification'
+    description = 'Writes metrics for the retained procedural reference generator, not the learned New model.'
+    dependsOn tasks.named('classes')
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'dev.dimasik.client.system.neural.v2.trajectory.TrajectoryReport'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(targetJavaVersion) }
+}
+
+tasks.named('check') { dependsOn tasks.named('verifyNeuroTrajectory') }
+
+tasks.register('verifyNeuroNewInterop', JavaExec) {
+    group = 'verification'
+    description = 'Checks the real New training export produced by test_neurov2_new.py against Java inference.'
+    dependsOn tasks.named('neuroTrajectoryVerificationClasses')
+    classpath = sourceSets.neuroTrajectoryVerification.runtimeClasspath
+    mainClass = 'dev.dimasik.client.system.neural.v2.NeuroNewInteropTest'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(targetJavaVersion) }
+}

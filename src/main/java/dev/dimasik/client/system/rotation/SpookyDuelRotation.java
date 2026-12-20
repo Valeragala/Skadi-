@@ -144,7 +144,7 @@ public final class SpookyDuelRotation extends RotationStrategy {
       float trackingDist = maceTracking
             ? Math.max(attackDist + rotateDist, aura.getRotationReach() + f_11537.player.getEyeHeight())
             : attackDist + rotateDist;
-      boolean throughWalls = aura.f_738.m_7145("Обход через стены");
+      boolean throughWalls = aura.allowsWallHits();
       Vec3 point = this.selectAimPoint(target, trackingDist, throughWalls);
       if (point == null) {
          return new Vector2f(f_11537.player.getYRot(), f_11537.player.getXRot());

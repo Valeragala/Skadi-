@@ -37,6 +37,10 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemUseAnimation;
 import net.minecraft.world.item.Items;
 import org.joml.Matrix4f;
 import org.joml.Vector2f;
@@ -675,7 +679,22 @@ public class SwingAnimations extends Module {
    }
 
    public boolean m_7285() {
+      if (f_11537.player != null) {
+         InteractionHand hand = f_11537.player.swingingArm != null ? f_11537.player.swingingArm : InteractionHand.MAIN_HAND;
+         if (!isAnimatedStack(f_11537.player.getItemInHand(hand))) {
+            return false;
+         }
+      }
+
       return !this.f_24142.m_8768() || f_11537.player != null && f_11537.player.swinging;
+   }
+
+   /** Swing animations are applied to weapons only; food, blocks, tools and empty hands keep the vanilla animation. */
+   public static boolean isAnimatedStack(ItemStack stack) {
+      return !stack.isEmpty()
+         && stack.getUseAnimation() != ItemUseAnimation.EAT
+         && stack.getUseAnimation() != ItemUseAnimation.DRINK
+         && (stack.has(DataComponents.WEAPON) || stack.is(ItemTags.SWORDS) || stack.is(ItemTags.AXES) || stack.is(ItemTags.SPEARS));
    }
 
    private static float m_7286(float var0, float var1, float var2, float var3, float var4) {

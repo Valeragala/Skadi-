@@ -8,15 +8,19 @@ import dev.dimasik.client.module.combat.Aura;
 import dev.dimasik.client.setting.impl.CheckboxSetting;
 import dev.dimasik.client.setting.impl.ColorSetting;
 import dev.dimasik.client.setting.impl.MultiChoiceSetting;
+import dev.dimasik.client.setting.impl.PreviewSetting;
 import dev.dimasik.client.setting.impl.SliderSetting;
 import dev.dimasik.client.system.combat.AimAssistEvent3;
 import dev.dimasik.client.system.core.ModuleEntry;
 import dev.dimasik.client.system.event.AhEvent2;
-import dev.dimasik.client.system.event.AhEvent3;
 import dev.dimasik.client.system.graphics.ShaderComponent7;
+import dev.dimasik.client.system.graphics.skadi.BlackHoleMotion;
+import dev.dimasik.client.system.graphics.skadi.BlackHoleRenderer;
+import dev.dimasik.client.system.graphics.skadi.SkadiGlowShapes;
+import dev.dimasik.client.system.graphics.skadi.TargetFieldRenderer;
+import dev.dimasik.client.system.graphics.skadi.TargetEspPreview;
 import dev.dimasik.client.system.ui.ThemeColorRole;
 import dev.dimasik.client.system.ui.ThemeEditor;
-import net.minecraft.client.CameraType;
 import net.minecraft.world.entity.LivingEntity;
 
 /** Displays Aura's current target, with an independent toggle and settings. */
@@ -26,12 +30,9 @@ public final class TargetESP extends Module {
    private final SliderSetting f_744;
    private final SliderSetting f_745;
    private final MultiChoiceSetting f_746;
-   private final MultiChoiceSetting f_747;
    private final MultiChoiceSetting f_748;
    private final MultiChoiceSetting f_749;
    private final CheckboxSetting f_750;
-   private final MultiChoiceSetting f_751;
-   private final CheckboxSetting f_752;
    private final CheckboxSetting f_753;
    private final SliderSetting f_754;
    private final CheckboxSetting f_756;
@@ -44,19 +45,44 @@ public final class TargetESP extends Module {
       new dev.dimasik.client.system.graphics.skadi.SkadiTargetEffects();
    private final MultiChoiceSetting imageType = new MultiChoiceSetting("Тип картинки", new ModuleEntry("Тип 1"), new ModuleEntry("Тип 2"), new ModuleEntry("Тип 3"), new ModuleEntry("Тип 4")).m_822(this::isImageSelected);
    private final SliderSetting imageSize = new SliderSetting("Размер картинки", 1.15F, 0.6F, 2.5F).m_828(0.05F).m_822(this::isImageSelected);
-   private final CheckboxSetting preview = new CheckboxSetting("Предпросмотр на себе", false);
+   private final SliderSetting freshSpeed = new SliderSetting("Скорость анимации", 1.0F, 0.2F, 3.0F)
+      .m_828(0.05F).m_822(this::isFreshMode);
+   private final SliderSetting glowSize = new SliderSetting("Размер", 1.0F, 0.5F, 2.0F)
+      .m_828(0.05F).m_822(this::usesGlowControls);
+   private final SliderSetting glowOpacity = new SliderSetting("Прозрачность", 0.75F, 0.2F, 1.0F)
+      .m_828(0.05F).m_822(this::usesGlowControls);
+   private final SliderSetting glowPower = new SliderSetting("Сила свечения", 0.9F, 0.2F, 2.0F)
+      .m_828(0.05F).m_822(this::usesGlowControls);
+   private final MultiChoiceSetting holeBirth = new MultiChoiceSetting("Появление дыры",
+      new ModuleEntry(BlackHoleMotion.BIRTH_SINGULARITY), new ModuleEntry(BlackHoleMotion.BIRTH_SPIRAL))
+      .m_822(this::isBlackHole);
+   private final MultiChoiceSetting holeDeath = new MultiChoiceSetting("Исчезновение дыры",
+      new ModuleEntry(BlackHoleMotion.DEATH_IMPLODE), new ModuleEntry(BlackHoleMotion.DEATH_DECAY))
+      .m_822(this::isBlackHole);
+   /** Off: the parts of the effect that swing behind the target are hidden by its body, walls still ignored. */
+   private final CheckboxSetting throughTarget = new CheckboxSetting("Сквозь таргета", true)
+      .m_822(this::isFreshMode);
+   private final PreviewSetting preview = new PreviewSetting("Предпросмотр", 118.0F);
    private final AhEvent2<AimAssistEvent3> renderListener = this::renderTarget;
-   private final AhEvent2<AhEvent3> previewListener = event -> this.updatePreview();
-   private CameraType previousCamera;
-   private Object previewPlayer;
+   /** The preview keeps its own effect state, so the box and the real target never fight over one animation. */
+   private final dev.dimasik.client.system.graphics.skadi.SkadiTargetEffects previewEffects =
+      new dev.dimasik.client.system.graphics.skadi.SkadiTargetEffects();
+   private static final long HOLE_PREVIEW_CYCLE_MS = 6000L;
+   private static final long HOLE_PREVIEW_SHOWN_MS = 4700L;
    private static final String f_897 = "Отображение цели";
+   private static final String MODE_NEBULA = "Небула";
+   private static final String MODE_HONEYCOMB = "Соты";
+   private static final String MODE_VORTEX = "Вихрь";
+   private static final String MODE_MERCURY = "Ртуть";
+   private static final String MODE_PRISM = "Призма";
+   private static final String MODE_GLASS = "Жидкое стекло";
+   private static final String MODE_PLASMA = "Плазма";
    private static final String f_898 = "Квадрат";
    private static final String f_899 = "Кольцо";
    private static final String f_900 = "Кристалики";
-   private static final String f_901 = "Куб";
-   private static final String f_902 = "Молнии";
+   private static final String f_901_dna = "ДНК";
+   private static final String f_901_scan = "Сканер";
    private static final String f_903 = "Обруч";
-   private static final String f_904 = "Пентограмма";
    private static final String f_905 = "Призраки";
    private static final String f_906 = "Ромбики";
    private static final String f_907 = "Треугольник";
@@ -92,11 +118,7 @@ public final class TargetESP extends Module {
    private static final String f_937 = "Тип 3";
    private static final String f_938 = "Тип 4";
    private static final String f_939 = "Просвечивать кристаллы";
-   private static final String f_940 = "Тип молний";
    private static final String f_941 = "Тип 1";
-   private static final String f_942 = "Тип 2";
-   private static final String f_943 = "Тип 3";
-   private static final String f_944 = "Просвечивать";
    private static final String f_945 = "Освещение";
    private static final String f_946 = "Скорость кольца";
    private static final float f_947 = 1.2F;
@@ -151,9 +173,6 @@ public final class TargetESP extends Module {
    private static final String f_1134 = "Кольцо";
    private static final String f_1135 = "Призраки";
    private static final String f_1136 = "Кристалики";
-   private static final String f_1137 = "Молнии";
-   private static final String f_1138 = "Молнии";
-   private static final String f_1139 = "Молнии";
    private static final String f_1140 = "Кристалики";
    private static final String f_1141 = "Кристалики";
    private static final String f_1142 = "Призраки";
@@ -164,24 +183,35 @@ public final class TargetESP extends Module {
       super("TargetESP", "Отображает цель Aura", Category.RENDER);
       this.f_742 = new MultiChoiceSetting(
          f_897,
-         new ModuleEntry(f_898),
          new ModuleEntry("Картинка"),
          new ModuleEntry(f_899),
          new ModuleEntry(f_900),
-         new ModuleEntry(f_901),
-         new ModuleEntry(f_902),
-         new ModuleEntry(f_903),
-         new ModuleEntry(f_904),
+         new ModuleEntry(f_901_dna),
          new ModuleEntry(f_905),
          new ModuleEntry(f_906),
-         new ModuleEntry(f_907)
+         new ModuleEntry(f_907),
+         new ModuleEntry(MODE_NEBULA),
+         new ModuleEntry(MODE_HONEYCOMB),
+         new ModuleEntry(MODE_VORTEX),
+         new ModuleEntry(MODE_MERCURY),
+         new ModuleEntry("Abyss"),
+         new ModuleEntry("Bubble"),
+         new ModuleEntry("Venom"),
+         new ModuleEntry("Rift"),
+         new ModuleEntry("Ink"),
+         new ModuleEntry("Butterfly"),
+         new ModuleEntry("Corruption"),
+         new ModuleEntry("Solar Flare"),
+         new ModuleEntry(MODE_GLASS),
+         new ModuleEntry(MODE_PLASMA),
+         new ModuleEntry(BlackHoleRenderer.MODE),
+         new ModuleEntry(SkadiGlowShapes.MODE_SHARDS)
       );
-      this.f_743 = new CheckboxSetting(f_908, true).m_822(this::m_1077);
+      this.f_743 = new CheckboxSetting(f_908, true).m_822(() -> this.m_1077() || this.isFreshMode());
       this.f_744 = new SliderSetting(f_909, f_910, f_911, f_912).m_828(f_913).m_822(this::m_1077);
       this.f_745 = new SliderSetting(f_914, f_915, f_916, f_917).m_828(1.0F).m_822(this::m_1077);
       this.f_746 = new MultiChoiceSetting(f_918, new ModuleEntry(f_919), new ModuleEntry(f_920), new ModuleEntry(f_921), new ModuleEntry("Тип 4"), new ModuleEntry("Тип 5"))
          .m_822(() -> this.f_742.m_7568(f_1144));
-      this.f_747 = new MultiChoiceSetting(f_922, new ModuleEntry(f_923), new ModuleEntry(f_924)).m_822(() -> this.f_742.m_7568(f_1143));
       this.f_748 = new MultiChoiceSetting(
             f_925,
             new ModuleEntry(f_926),
@@ -196,10 +226,7 @@ public final class TargetESP extends Module {
          )
          .m_822(() -> this.f_742.m_7568(f_1141));
       this.f_750 = new CheckboxSetting(f_939, true).m_822(() -> this.f_742.m_7568(f_1140));
-      this.f_751 = new MultiChoiceSetting(f_940, new ModuleEntry(f_941), new ModuleEntry(f_942), new ModuleEntry(f_943))
-         .m_822(() -> this.f_742.m_7568(f_1139));
-      this.f_752 = new CheckboxSetting(f_944, false).m_822(() -> this.f_742.m_7568(f_1138));
-      this.f_753 = new CheckboxSetting(f_945, true).m_822(() -> this.f_742.m_7568(f_1136) || this.f_742.m_7568(f_1137));
+      this.f_753 = new CheckboxSetting(f_945, true).m_822(() -> this.f_742.m_7568(f_1136));
       this.f_754 = new SliderSetting(f_946, f_947, f_948, f_949).m_828(f_950).m_822(() -> this.f_742.m_7568(f_1134) && !this.m_1077() && !this.f_746.m_7568("Тип 5"));
       this.f_756 = new CheckboxSetting(f_954, true);
       this.f_757 = new CheckboxSetting(f_955, true);
@@ -208,6 +235,8 @@ public final class TargetESP extends Module {
          .m_822(
             () -> (
                   this.f_742.m_7568(f_1124)
+                     || this.f_742.m_7568(f_901_dna)
+                     || this.isFreshMode()
                      || this.f_742.m_7568(f_1125) && this.f_746.m_7568(f_1126)
                )
                && !this.f_757.m_8768()
@@ -221,34 +250,51 @@ public final class TargetESP extends Module {
                && skadiMode() == null
                && this.f_762.m_8768()
          );
-      this.m_795(this.f_742, this.imageType, this.imageSize, this.f_747, this.f_746, this.f_748, this.f_749, this.f_750,
-         this.f_751, this.f_752, this.f_753, this.f_754, this.f_757, this.f_758,
-         this.f_759, this.f_762, this.f_763, this.f_756, this.f_743,
+      this.m_795(this.f_742, this.imageType, this.imageSize, this.f_746, this.f_748, this.f_749, this.f_750,
+         this.f_753, this.f_754, this.holeBirth, this.holeDeath, this.freshSpeed, this.glowSize, this.glowOpacity, this.glowPower,
+         this.f_757, this.f_758,
+         this.f_759, this.f_762, this.f_763, this.f_756, this.f_743, this.throughTarget,
          this.f_744, this.f_745, this.preview);
+   }
+
+   /** True for the shapes added in this pass; they all share the speed slider and the through-walls toggle. */
+   private boolean isFreshMode() {
+      return this.f_742.m_7568(MODE_NEBULA) || this.f_742.m_7568(MODE_HONEYCOMB)
+         || this.f_742.m_7568(MODE_VORTEX) || this.f_742.m_7568(MODE_MERCURY)
+         || this.f_742.m_7568(MODE_PRISM) || this.f_742.m_7568(MODE_GLASS)
+         || this.f_742.m_7568(MODE_PLASMA) || this.usesGlowControls();
+   }
+
+   /** Effects sharing the size, transparency and glow-strength sliders. */
+   private boolean usesGlowControls() {
+      String mode = this.f_742.m_7564().m_1181();
+      return SkadiGlowShapes.isGlowMode(mode) || TargetFieldRenderer.supports(mode) || MODE_MERCURY.equals(mode)
+         || BlackHoleRenderer.MODE.equals(mode);
+   }
+
+   private boolean isBlackHole() {
+      return this.f_742.m_7568(BlackHoleRenderer.MODE);
    }
 
    private boolean m_1077() {
       return this.f_742.m_7568(f_978) && this.f_746.m_7568(f_979);
    }
 
-   public boolean isSelfPreviewActive() {
-      return this.m_776() && this.preview.m_8768() && f_11537.player != null && f_11537.level != null;
-   }
-
    private void renderTarget(AimAssistEvent3 event) {
       if (skadiMode() != null) return;
+      // While the ClickGui box is up the effect belongs to the dummy; the shape code keeps one target at a time.
+      if (TargetEspPreview.get().active()) return;
       ShaderComponent7.m_7905(this.f_762.m_8768(), this.f_763.m_8768());
       ShaderComponent7.m_7919(false, true);
       ShaderComponent7.m_7889(this.f_743.m_8768(), this.f_744.m_8768(), this.f_745.m_8768().intValue());
       ShaderComponent7.m_7921(this.f_754.m_8768(), this.f_746.m_7564().m_1181(),
          3, this.f_756.m_8768(), this.f_748.m_7564().m_1181(),
-         this.f_749.m_7564().m_1181(), this.f_750.m_8768(), this.f_751.m_7564().m_1181(),
-         this.f_752.m_8768(), this.f_753.m_8768(), this.f_747.m_7564().m_1181());
+         this.f_749.m_7564().m_1181(), this.f_750.m_8768(), f_941,
+         false, this.f_753.m_8768(), f_923);
       int color = this.f_757.m_8768() ? ThemeEditor.m_3820(ThemeColorRole.MAIN) : this.f_758.m_8768();
       int second = this.f_757.m_8768() ? ThemeEditor.m_3820(ThemeColorRole.MAIN_TWO) : this.f_759.m_8768();
       Aura aura = DimasikClient.m_9057().m_9049().m_2801().m_3576();
-      LivingEntity target = this.isSelfPreviewActive() ? f_11537.player
-         : aura != null && aura.m_776() ? aura.m_1114() : null;
+      LivingEntity target = aura != null && aura.m_776() ? aura.m_1114() : null;
       skadiEffects.clear();
       ShaderComponent7.m_7914(event, target, this.f_742.m_7564().m_1181(), color, second);
    }
@@ -256,12 +302,18 @@ public final class TargetESP extends Module {
    public void renderSkadiAtLevelEnd(float tickDelta, com.mojang.blaze3d.buffers.GpuBufferSlice projection) {
       String mode = skadiMode();
       if (!m_776() || mode == null || f_11537.level == null || f_11537.player == null) return;
+      if (TargetEspPreview.get().active()) return;
       Aura aura = DimasikClient.m_9057().m_9049().m_2801().m_3576();
-      LivingEntity target = isSelfPreviewActive() ? f_11537.player
-         : aura != null && aura.m_776() ? aura.m_1114() : null;
+      LivingEntity target = aura != null && aura.m_776() ? aura.m_1114() : null;
       int color = f_757.m_8768() ? ThemeEditor.m_3820(ThemeColorRole.MAIN) : f_758.m_8768();
+      int second = f_757.m_8768() ? ThemeEditor.m_3820(ThemeColorRole.MAIN_TWO) : f_759.m_8768();
+      boolean fresh = isFreshMode();
+      float speed = fresh ? freshSpeed.m_8768() : f_754.m_8768();
       var frame = new dev.dimasik.client.system.graphics.skadi.ToshibaRender.RenderFrame(tickDelta, projection);
-      skadiEffects.draw(frame, target, mode, color, f_756.m_8768(), f_754.m_8768(), imageSize.m_8768());
+      skadiEffects.blackHoleStyle(holeBirth.m_7564().m_1181(), holeDeath.m_7564().m_1181());
+      skadiEffects.draw(frame, target, mode, color, second, f_756.m_8768(), speed, imageSize.m_8768(),
+         fresh && f_743.m_8768(), throughTarget.m_8768(), glowSize.m_8768(), glowOpacity.m_8768(),
+         glowPower.m_8768());
    }
 
    private boolean isImageSelected() { return this.f_742.m_7568("Картинка"); }
@@ -281,51 +333,78 @@ public final class TargetESP extends Module {
          if (this.f_746.m_7568("Тип 4")) return "Кольцо";
          if (this.f_746.m_7568("Тип 5")) return "Торус";
       }
+      if (this.isFreshMode()) return this.f_742.m_7564().m_1181();
       return null;
    }
 
-   private void updatePreview() {
-      if (this.preview.m_8768() && f_11537.player != null && f_11537.level != null) {
-         if (this.previewPlayer != f_11537.player) {
-            this.stopPreview();
-            this.previewPlayer = f_11537.player;
-            this.previousCamera = f_11537.options.getCameraType();
-            f_11537.options.setCameraType(CameraType.THIRD_PERSON_BACK);
-         }
+   /**
+    * Draws the picked effect around the ClickGui dummy. {@code base} goes from a block around the dummy straight to a
+    * pixel of the preview box, and the camera is already standing on the dummy, so the effect code needs no changes.
+    */
+   public void renderPreview(LivingEntity dummy, org.joml.Matrix4f base, float tickDelta) {
+      if (dummy == null) return;
+      com.mojang.blaze3d.buffers.GpuBufferSlice projection =
+         com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrixBuffer();
+      if (projection == null) return;
+      int color = this.f_757.m_8768() ? ThemeEditor.m_3820(ThemeColorRole.MAIN) : this.f_758.m_8768();
+      int second = this.f_757.m_8768() ? ThemeEditor.m_3820(ThemeColorRole.MAIN_TWO) : this.f_759.m_8768();
+      String mode = this.skadiMode();
+      if (mode != null) {
+         boolean fresh = this.isFreshMode();
+         float speed = fresh ? this.freshSpeed.m_8768() : this.f_754.m_8768();
+         var frame = new dev.dimasik.client.system.graphics.skadi.ToshibaRender.RenderFrame(tickDelta, projection, base);
+         // In a box there are no walls and no reason to hide anything behind the dummy.
+         // The black hole's appear and disappear animations are picked here, so the box keeps replaying both.
+         boolean shown = !this.isBlackHole() || System.currentTimeMillis() % HOLE_PREVIEW_CYCLE_MS < HOLE_PREVIEW_SHOWN_MS;
+         this.previewEffects.blackHoleStyle(this.holeBirth.m_7564().m_1181(), this.holeDeath.m_7564().m_1181());
+         this.previewEffects.draw(frame, shown ? dummy : null, mode, color, second, this.f_756.m_8768(), speed,
+            this.imageSize.m_8768(), true, true, this.glowSize.m_8768(), this.glowOpacity.m_8768(),
+            this.glowPower.m_8768());
       } else {
-         this.stopPreview();
+         ShaderComponent7.m_7905(this.f_762.m_8768(), this.f_763.m_8768());
+         ShaderComponent7.m_7919(false, true);
+         ShaderComponent7.m_7889(true, this.f_744.m_8768(), this.f_745.m_8768().intValue());
+         ShaderComponent7.m_7921(this.f_754.m_8768(), this.f_746.m_7564().m_1181(),
+            3, this.f_756.m_8768(), this.f_748.m_7564().m_1181(),
+            this.f_749.m_7564().m_1181(), this.f_750.m_8768(), f_941,
+            false, this.f_753.m_8768(), f_923);
+         com.mojang.blaze3d.vertex.PoseStack matrices = new com.mojang.blaze3d.vertex.PoseStack();
+         matrices.mulPose(base);
+         AimAssistEvent3 event = new AimAssistEvent3(f_11537.getDeltaTracker(), matrices, null,
+            dummy.position(), tickDelta, new org.joml.Matrix4f(), new org.joml.Matrix4f());
+         ShaderComponent7.drawPreviewNow(event, dummy, this.f_742.m_7564().m_1181(), color, second);
       }
    }
 
-   private void stopPreview() {
-      if (this.previousCamera != null && f_11537.options.getCameraType() == CameraType.THIRD_PERSON_BACK)
-         f_11537.options.setCameraType(this.previousCamera);
-      this.previousCamera = null;
-      this.previewPlayer = null;
+   /** Called when the preview box closes: the effect state goes with it. */
+   public void closePreview() {
+      this.previewEffects.clear();
    }
 
    @Override
    public void m_732() {
       skadiEffects.clear();
-      this.preview.m_823(false);
-      this.stopPreview();
-   }
-
-   @Override
-   public JsonObject m_782() {
-      JsonObject config = super.m_782();
-      config.getAsJsonObject("Settings").addProperty(this.preview.m_8764(), false);
-      return config;
+      this.previewEffects.clear();
    }
 
    @Override
    public void m_791(JsonObject config) {
       super.m_791(config);
       if (this.f_748.m_7566() != null) this.f_748.m_1766("Тип 1");
-      this.preview.m_823(false);
       if (f_980.equals(this.f_742.m_7566())) {
          this.f_742.m_1766(f_981);
          this.f_746.m_1766(f_982);
+      }
+
+      // Квадрат, Сканер и Обруч (и их старые имена) убраны — переводим на ближайшие новые формы.
+      String mode = this.f_742.m_7566();
+      if ("Молнии".equals(mode)) {
+         this.f_742.m_1766(f_900);
+      } else if (f_898.equals(mode) || "Куб".equals(mode) || f_901_scan.equals(mode)
+            || "Глитч".equals(mode)) {
+         this.f_742.m_1766(MODE_HONEYCOMB);
+      } else if (f_903.equals(mode) || "Пентограмма".equals(mode)) {
+         this.f_742.m_1766(MODE_HONEYCOMB);
       }
    }
 

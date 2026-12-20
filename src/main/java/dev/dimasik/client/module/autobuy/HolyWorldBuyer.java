@@ -6,8 +6,6 @@ import dev.dimasik.client.module.autobuy.holyworld.HolyWorldBalance;
 import dev.dimasik.client.module.autobuy.holyworld.Lot;
 import dev.dimasik.client.module.autobuy.holyworld.PriceParser;
 import java.util.Locale;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
@@ -15,7 +13,7 @@ import net.minecraft.world.item.Items;
 
 /** HolyWorld uses a separate confirmation screen; never confirm a changed lot. */
 final class HolyWorldBuyer {
-    private final Minecraft mc = Minecraft.getInstance();
+    private final AuctionSession session;
     private final AutoBuy owner;
     private AutoBuy.EfEV0McZpW4GEOT8 selected;
     private Lot expected;
@@ -28,7 +26,8 @@ final class HolyWorldBuyer {
     private long reserved;
     private net.minecraft.world.level.Level budgetLevel;
 
-    HolyWorldBuyer(AutoBuy owner) { this.owner = owner; }
+    HolyWorldBuyer(AutoBuy owner) { this.owner = owner;
+        this.session = owner.auctionSession(); }
 
     void reset() { clearPending(true); budget.reset(); budgetLevel = null; }
     boolean isPurchasing() { return selected != null; }
@@ -46,10 +45,11 @@ final class HolyWorldBuyer {
             boolean unavailable = AutoSellRules.lotUnavailable(text);
             if (unavailable) owner.rejectUnavailableLot(offeredMenu, expected.slot, offered, now);
             clearPending(true);
-            if (text.contains("недостаточно") || text.contains("не хватает")) budget.reject(HolyWorldBalance.read(mc));
+            if (text.contains("недостаточно") || text.contains("не хватает")) budget.reject(HolyWorldBalance.read(session.level(), session.player()));
             if (unavailable) {
-                if (mc.player != null && mc.gui.screen() instanceof ContainerScreen screen && confirmation(screen.getTitle().getString())) {
-                    mc.player.closeContainer();
+                var screen = session.container();
+                if (session.player() != null && screen != null && confirmation(screen.title().getString())) {
+                    session.closeContainer();
                 }
             } else {
                 nextAction = now + 1000;
@@ -65,27 +65,28 @@ final class HolyWorldBuyer {
         return t.contains("покупка предмета") || t.contains("подтверждение");
     }
     void tick() {
-        if (mc.player == null || mc.gameMode == null) { reset(); return; }
-        if (budgetLevel != mc.level) { reset(); budgetLevel = mc.level; }
+        if (session.player() == null || !session.canInteract()) { reset(); return; }
+        if (budgetLevel != session.level()) { reset(); budgetLevel = session.level(); }
         long now = System.currentTimeMillis();
         if (selected != null && now - pendingSince > 6000) { clearPending(!confirmed); nextAction = now + 1000; }
         if (now < nextAction) return;
-        if (!(mc.gui.screen() instanceof ContainerScreen screen)) {
-            if (mc.gui.screen() == null && selected == null && owner.tryOpenAuction(now)) {
+        var screen = session.container();
+        if (screen == null) {
+            if (!session.screenOpen() && selected == null && owner.tryOpenAuction(now)) {
                 nextAction = now + 1500L;
             }
             return;
         }
-        AbstractContainerMenu menu = screen.getMenu();
+        AbstractContainerMenu menu = screen.menu();
         int slots = Math.max(0, menu.slots.size() - 36);
-        if (confirmation(screen.getTitle().getString())) {
+        if (confirmation(screen.title().getString())) {
             if (confirmed) return;
             Lot actual = null;
             for (int i = 0; i < slots; i++) {
-                Lot candidate = PriceParser.parse(i, menu.getSlot(i).getItem());
+                Lot candidate = session.parseLot(i, menu.getSlot(i).getItem());
                 if (candidate != null && !candidate.barrier && expected != null && expected.itemId.equals(candidate.itemId)) { actual = candidate; break; }
             }
-            Long currentBalance = HolyWorldBalance.read(mc);
+            Long currentBalance = HolyWorldBalance.read(session.level(), session.player());
             Long available = budget.available(currentBalance);
             boolean affordable = available != null && actual != null && currentBalance != null
                 && actual.purchaseCost() <= currentBalance && actual.purchaseCost() <= available + reserved;
@@ -96,7 +97,7 @@ final class HolyWorldBuyer {
                 && (actual.seller.isBlank() || actual.seller.equalsIgnoreCase(expected.seller));
             int button = findButton(menu, slots, valid);
             if (!valid) {
-                if (button >= 0) click(menu, button); else mc.player.closeContainer();
+                if (button >= 0) click(menu, button); else session.closeContainer();
                 clearPending(true); nextAction = now + 1000; return;
             }
             if (button >= 0) {
@@ -106,15 +107,15 @@ final class HolyWorldBuyer {
             }
             return;
         }
-        if (!auction(screen.getTitle().getString()) || slots != 54 || selected != null || !owner.canHolyBuy()) return;
-        Long available = budget.available(HolyWorldBalance.read(mc));
+        if (!auction(screen.title().getString()) || slots != 54 || selected != null || !owner.canHolyBuy()) return;
+        Long available = budget.available(HolyWorldBalance.read(session.level(), session.player()));
         if (available == null) return;
         for (int i = 0; i < 45; i++) {
             ItemStack stack = menu.getSlot(i).getItem();
             if (owner.isRejectedLot(menu, i, stack, now)) continue;
-            Lot lot = PriceParser.parse(i, stack);
+            Lot lot = session.parseLot(i, stack);
             if (lot == null || lot.barrier || lot.purchaseCost() <= 0 || lot.purchaseCost() > available || lot.seller.isBlank()
-                || lot.seller.equalsIgnoreCase(mc.player.getGameProfile().name()) || owner.isHolySellerBanned(lot.seller)) continue;
+                || lot.seller.equalsIgnoreCase(session.player().getGameProfile().name()) || owner.isHolySellerBanned(lot.seller)) continue;
             for (var entry : owner.m_3908()) {
                 if (entry.enabled() && entry.holyEntry() != null && unitPrice(lot) <= entry.price()
                     && lot.durability >= owner.getMinDurabilityPercent()
@@ -150,6 +151,6 @@ final class HolyWorldBuyer {
         return -1;
     }
     private void click(AbstractContainerMenu menu, int slot) {
-        mc.gameMode.handleContainerInput(menu.containerId, slot, 0, ContainerInput.PICKUP, mc.player);
+        session.click(menu.containerId, slot, 0, ContainerInput.PICKUP);
     }
 }

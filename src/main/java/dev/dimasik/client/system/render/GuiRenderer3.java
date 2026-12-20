@@ -12,13 +12,16 @@ import dev.dimasik.client.system.visual.AmbienceUtils;
 
 import dev.dimasik.client.DimasikClient;
 import dev.dimasik.client.module.autobuy.AutoBuy;
+import dev.dimasik.client.system.chat.NameProtectComponent;
 import dev.dimasik.client.module.autobuy.holyworld.AutoBuyCatalog;
-import dev.dimasik.client.ui.screen.Screen_8;
+import dev.dimasik.client.ui.screen.ClickGuiHost;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import org.joml.Matrix4f;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
@@ -42,7 +45,7 @@ public final class GuiRenderer3 {
    private static float f_28210;
    private static float f_28211;
    private static float f_28212;
-   private final Screen_8 f_28213;
+   private final ClickGuiHost f_28213;
    private final BoundedAnimation f_28214;
    private final Map<AutoBuy.EfEV0McZpW4GEOT8, BoundedAnimation> f_28215;
    private final Map<AutoBuy.EfEV0McZpW4GEOT8, BoundedAnimation> f_28216;
@@ -57,6 +60,13 @@ public final class GuiRenderer3 {
    private AutoBuy.EfEV0McZpW4GEOT8 f_28225;
    private AutoBuy.EfEV0McZpW4GEOT8 f_28226;
    private String f_28227;
+   /** Height of lowercase letters and middle of capitals of the "medium" font, in font sizes. */
+   private static final float X_HEIGHT = 0.5234F;
+   private static final float CAP_MIDDLE = 0.597F;
+   private static final int TEXT_SIZE = 12;
+   private static final int SETTINGS_TEXT_SIZE = 13;
+   private static final float TAB_GAP = 4.0F;
+   private static final String[] TAB_TITLES = {"Покупки", "Настройки", "История", "Бан-лист", "Телеграм"};
    private int autoBuyTab;
    private String displayedCatalog;
    private boolean editingBanNick;
@@ -64,7 +74,7 @@ public final class GuiRenderer3 {
    private float banScroll;
    private float historyScroll;
    private int settingsSlider = -1;
-   private static final int[] SETTINGS_SLIDER_Y = {10, 51, 170, 211, 92, 252};
+   private static final int[] SETTINGS_SLIDER_Y = {6, 47, 184, 225, 88, 266};
    private static final float f_28228 = 8.0F;
    private static final float f_28229 = 20.0F;
    private static final float f_28230 = 8.0F;
@@ -80,7 +90,7 @@ public final class GuiRenderer3 {
    private static final float f_28240 = 48.0F;
    private static final float f_28241 = 48.0F;
    private static final float f_28242 = 10.0F;
-   private static final float f_28243 = 92.0F;
+   private static final float f_28243 = 98.0F;
    private static final float f_28244 = 12.0F;
    private static final float f_28245 = 10.0F;
    private static final long f_28246 = 150L;
@@ -115,32 +125,32 @@ public final class GuiRenderer3 {
    private static final float f_28275 = 18.0F;
    private static final float f_28276 = 0.86F;
    private static final float f_28277 = 22.0F;
-   private static final float f_28278 = 9.0F;
+   private static final float f_28278 = 7.0F;
    private static final float f_28279 = 0.94F;
    private static final float f_28280 = 22.0F;
-   private static final float f_28281 = 27.0F;
+   private static final float f_28281 = 24.0F;
    private static final float f_28282 = 0.72F;
    private static final float f_28283 = 22.0F;
    private static final float f_28284 = 12.0F;
    private static final float f_28285 = 0.5F;
    private static final float f_28286 = 12.0F;
-   private static final float f_28287 = 14.0F;
+   private static final float f_28287 = 12.0F;
    private static final float f_28288 = 0.88F;
    private static final float f_28289 = 12.0F;
    private static final float f_28290 = 40.0F;
    private static final float f_28291 = 24.0F;
    private static final float f_28292 = 0.12F;
-   private static final double f_28293 = 92.0;
+   private static final double f_28293 = 98.0;
    private static final double f_28294 = 25.0;
-   private static final float f_28295 = 92.0F;
+   private static final float f_28295 = 98.0F;
    private static final float f_28296 = 25.0F;
    private static final float f_28297 = 7.0F;
    private static final float f_28298 = 0.52F;
    private static final float f_28299 = 0.12F;
    private static final String f_28300 = "AutoBuy: ВКЛ";
    private static final String f_28301 = "AutoBuy: ВЫКЛ";
-   private static final float f_28302 = 46.0F;
-   private static final float f_28303 = 8.0F;
+   private static final float f_28302 = 49.0F;
+   private static final float f_28303 = 12.5F - CAP_MIDDLE * TEXT_SIZE;
    private static final float f_28304 = 0.5F;
    private static final float f_28305 = 0.94F;
    private static final float f_28306 = 42.0F;
@@ -224,7 +234,7 @@ public final class GuiRenderer3 {
    private static final float f_28384 = 0.5F;
    private static final float f_28385 = 120.0F;
    private static final float f_28386 = 52.0F;
-   private static final float f_28387 = 10.0F;
+   private static final float f_28387 = 8.0F;
    private static final float f_28388 = 0.94F;
    private static final float f_28389 = 52.0F;
    private static final float f_28390 = 27.0F;
@@ -238,11 +248,11 @@ public final class GuiRenderer3 {
    private static final String f_28398 = "|";
    private static final String f_28399 = "Цена: ";
    private static final float f_28400 = 7.0F;
-   private static final float f_28401 = 5.0F;
+   private static final float f_28401 = 3.0F;
    private static final float f_28402 = 0.96F;
    private static final String f_28403 = "Ожидает парсер";
    private static final float f_28404 = 52.0F;
-   private static final float f_28405 = 31.0F;
+   private static final float f_28405 = 29.0F;
    private static final String f_28406 = "×";
    private static final float f_28407 = 20.0F;
    private static final float f_28408 = 18.0F;
@@ -304,7 +314,7 @@ public final class GuiRenderer3 {
    private static final float f_28464 = 24.0F;
    private static final float f_28465 = 255.0F;
    private static final float f_28466 = 0.76F;
-   private static final double f_28467 = 92.0;
+   private static final double f_28467 = 98.0;
    private static final double f_28468 = 25.0;
    private static final float f_28469 = 42.0F;
    private static final float f_28470 = 6.0F;
@@ -347,9 +357,7 @@ public final class GuiRenderer3 {
    }
 
    private void m_8057(String var1, float var2, float var3, int var4, int var5) {
-      AimbotComponent5.m_4866(
-         ArmorDurabilityUtils.m_9588(), var1, var2 - AimbotComponent5.m_4847(ArmorDurabilityUtils.m_9588(), var1, var4) * f_28440, var3, var4, var5
-      );
+      this.drawText(var1, var2 - this.textWidth(var1, var4) * f_28440, var3, var4, var5);
    }
 
    private void m_8058(List<AutoBuy.EfEV0McZpW4GEOT8> var1) {
@@ -389,9 +397,10 @@ public final class GuiRenderer3 {
 
    public static void m_8060() {
       if (f_28206 && f_28207 != null) {
+         float scale = f_28205 == null ? 0.0F : f_28205.f_28213.getTextScale();
          float var0 = Math.max(
-               AimbotComponent5.m_4847(ArmorDurabilityUtils.m_9588(), f_28207, 12),
-               AimbotComponent5.m_4847(ArmorDurabilityUtils.m_9588(), f_28208, 10)
+               textWidth(f_28207, 13, scale),
+               textWidth(f_28208, 12, scale)
             )
             + f_28443;
          float var1 = f_28444;
@@ -425,26 +434,26 @@ public final class GuiRenderer3 {
             )
             / f_28456;
          AimbotComponent5.m_4817(var2, var3, var0, var1, f_28457, AmbienceUtils.m_2306(var4, var5 * f_28458));
-         AimbotComponent5.m_4866(
-            ArmorDurabilityUtils.m_9588(),
+         drawText(
             f_28207,
             var2 + f_28459,
-            var3 + f_28460,
-            12,
+            var3 + f_28460 - 2.0F,
+            13,
             AmbienceUtils.m_2306(
                ThemeEditor.m_3820(ThemeColorRole.TEXT), ThemeEditor.m_3852(ThemeColorRole.TEXT) / f_28461 * f_28462
-            )
+            ),
+            scale
          );
-         AimbotComponent5.m_4866(
-            ArmorDurabilityUtils.m_9588(),
+         drawText(
             f_28208,
             var2 + f_28463,
-            var3 + f_28464,
-            10,
+            var3 + f_28464 - 1.0F,
+            12,
             AmbienceUtils.m_2306(
                ThemeEditor.m_3820(ThemeColorRole.SUR_TEXT),
                ThemeEditor.m_3852(ThemeColorRole.SUR_TEXT) / f_28465 * f_28466
-            )
+            ),
+            scale
          );
          f_28206 = false;
          f_28205 = null;
@@ -488,26 +497,32 @@ public final class GuiRenderer3 {
          saveAutoBuySettings();
          return true;
       }
-      float tabWidth = settingsTabWidth();
-      if (var3 == 0 && m_8065(var1, var2, this.m_8101() + 8, this.m_8083(), tabWidth * 4 + 12, 25)) {
+      float[] tabs = this.tabEdges(this.tabTextSize());
+      if (var3 == 0 && m_8065(var1, var2, tabs[0], this.m_8083(), tabs[tabs.length - 1] - TAB_GAP - tabs[0], 25)) {
          this.m_8055();
          this.editingBanNick = false;
-         this.autoBuyTab = Math.clamp((int)((var1 - this.m_8101() - 8) / (tabWidth + 4)), 0, 3);
+         int tab = 0;
+         while (tab < TAB_TITLES.length - 1 && var1 >= tabs[tab + 1]) tab++;
+         this.autoBuyTab = tab;
          releaseSettingsSlider();
+         return true;
+      }
+      if (this.autoBuyTab == 4 && m_8065(var1, var2, this.m_8101(), this.m_8069(), this.m_8096(), this.m_8099())) {
+         if (var3 == 0) clickTelegram(var4.getTelegram(), var1, var2);
          return true;
       }
       if (this.autoBuyTab == 3 && m_8065(var1, var2, this.m_8101(), this.m_8069(), this.m_8096(), this.m_8099())) {
          if (var3 == 0 && var4.isHolyWorld()) {
             float x = this.m_8101() + 12, y = this.m_8069(), w = this.m_8096() - 24;
-            editingBanNick = m_8065(var1, var2, x, y + 35, w - 54, 22);
-            if (m_8065(var1, var2, x, y + 5, w - 65, 23)) var4.setHolyBanListEnabled(!var4.isHolyBanListEnabled());
-            else if (m_8065(var1, var2, x + w - 60, y + 5, 60, 23)) { var4.clearHolyBannedSellers(); banScroll = 0; }
-            else if (m_8065(var1, var2, x + w - 50, y + 35, 50, 22)) { var4.addHolyBannedSeller(banNick); banNick = ""; }
+            editingBanNick = m_8065(var1, var2, x, y + 35, w - 74, 22);
+            if (m_8065(var1, var2, x, y + 5, w - 75, 23)) var4.setHolyBanListEnabled(!var4.isHolyBanListEnabled());
+            else if (m_8065(var1, var2, x + w - 70, y + 5, 70, 23)) { var4.clearHolyBannedSellers(); banScroll = 0; }
+            else if (m_8065(var1, var2, x + w - 70, y + 35, 70, 22)) { var4.addHolyBannedSeller(banNick); banNick = ""; }
             else if (m_8065(var1, var2, x, y + 62, w, 22)) var4.downloadHolyStaff();
-            else if (m_8065(var1, var2, x, y + 116, w, 22)) var4.copyStaffImportDebug();
-            else if (m_8065(var1, var2, x, y + 145, w, 22)) var4.importHolyStaffClipboard();
-            else if (var2 >= y + 174 && var2 <= y + this.m_8099()) {
-               int index = (int)((var2 - y - 174 - banScroll) / 25);
+            else if (m_8065(var1, var2, x, y + 120, w, 22)) var4.copyStaffImportDebug();
+            else if (m_8065(var1, var2, x, y + 149, w, 22)) var4.importHolyStaffClipboard();
+            else if (var2 >= y + 178 && var2 <= y + this.m_8099()) {
+               int index = (int)((var2 - y - 178 - banScroll) / 25);
                if (index >= 0 && index < var4.holyBannedSellers().size()) var4.removeHolyBannedSeller(var4.holyBannedSellers().get(index));
             }
             saveAutoBuySettings();
@@ -525,16 +540,16 @@ public final class GuiRenderer3 {
          if (var3 == 0) {
             float y = this.m_8069();
             float optionWidth = (this.m_8096() - 32) / 2;
-            if (m_8065(var1, var2, this.m_8101() + 12, y + 125, optionWidth, 24)) {
+            if (m_8065(var1, var2, this.m_8101() + 12, y + 126, optionWidth, 24)) {
                var4.setAutoSellEnabled(!var4.isAutoSellEnabled());
                saveAutoBuySettings();
-            } else if (m_8065(var1, var2, this.m_8101() + 12, y + 149, optionWidth, 24)) {
+            } else if (m_8065(var1, var2, this.m_8101() + 12, y + 152, optionWidth, 24)) {
                var4.setAutoSellV2Enabled(!var4.isAutoSellV2Enabled());
                saveAutoBuySettings();
-            } else if (m_8065(var1, var2, this.m_8101() + 16 + optionWidth, y + 125, optionWidth, 24)) {
+            } else if (m_8065(var1, var2, this.m_8101() + 16 + optionWidth, y + 126, optionWidth, 24)) {
                if (!var4.m_776()) var4.m_792();
                var4.m_3939();
-            } else if (m_8065(var1, var2, this.m_8101() + 16 + optionWidth, y + 149, optionWidth, 24)) {
+            } else if (m_8065(var1, var2, this.m_8101() + 16 + optionWidth, y + 152, optionWidth, 24)) {
                var4.setAutoResellEnabled(!var4.isAutoResellEnabled());
                saveAutoBuySettings();
             } else {
@@ -607,15 +622,15 @@ public final class GuiRenderer3 {
       float var6 = this.m_8081();
       AimbotComponent5.m_4859(var1 + f_28268, var6 + f_28269, 2.0F, f_28270, f_28271, this.m_8104(ThemeColorRole.MAIN, f_28272));
       AimbotComponent5.m_4817(var1 + f_28273, var6 + f_28274, 2.0F, f_28275, 1.0F, this.m_8104(ThemeColorRole.MAIN, f_28276));
-      AimbotComponent5.m_4866(
-         ArmorDurabilityUtils.m_9588(), var3, var1 + f_28277, var6 + f_28278, 13, this.m_8104(ThemeColorRole.TEXT, f_28279)
+      this.drawText(
+         var3, var1 + f_28277, var6 + f_28278, 14, this.m_8104(ThemeColorRole.TEXT, f_28279)
       );
-      AimbotComponent5.m_4866(
-         ArmorDurabilityUtils.m_9588(), var5, var1 + f_28280, var6 + f_28281, 8, this.m_8104(ThemeColorRole.SUR_TEXT, f_28282)
+      float badgeWidth = var4.isEmpty() ? 0.0F : Math.max(f_28283, this.textWidth(var4, TEXT_SIZE) + f_28284);
+      this.drawText(
+         this.m_8092(var5, var2 - f_28280 - badgeWidth - f_28286, TEXT_SIZE), var1 + f_28280, var6 + f_28281, TEXT_SIZE, this.m_8104(ThemeColorRole.SUR_TEXT, f_28282)
       );
       if (!var4.isEmpty()) {
-         float var7 = Math.max(f_28283, AimbotComponent5.m_4847(ArmorDurabilityUtils.m_9588(), var4, 9) + f_28284);
-         this.m_8057(var4, var1 + var2 - var7 * f_28285 - f_28286, var6 + f_28287, 9, this.m_8104(ThemeColorRole.MAIN, f_28288));
+         this.m_8057(var4, var1 + var2 - badgeWidth * f_28285 - f_28286, var6 + f_28287, TEXT_SIZE, this.m_8104(ThemeColorRole.MAIN, f_28288));
       }
 
       AimbotComponent5.m_4817(var1 + f_28289, var6 + f_28290, var2 - f_28291, 1.0F, 0.0F, this.m_8104(ThemeColorRole.LINE, f_28292));
@@ -696,8 +711,8 @@ public final class GuiRenderer3 {
          var1 - f_28414, var2 - f_28415, f_28416, f_28417, f_28418, this.m_8104(ThemeColorRole.SELECTED, f_28419 + var3 * f_28420)
       );
       this.m_8057(f_28421, var1, var2 - f_28422, 18, this.m_8104(ThemeColorRole.MAIN, f_28423));
-      this.m_8057(ClickGuiUtils.m_801(f_28424), var1, var2 + f_28425, 12, this.m_8104(ThemeColorRole.TEXT, f_28426));
-      this.m_8057(ClickGuiUtils.m_801(f_28427), var1, var2 + f_28428, 9, this.m_8104(ThemeColorRole.SUR_TEXT, f_28429));
+      this.m_8057(ClickGuiUtils.m_801(f_28424), var1, var2 + f_28425 - 2.0F, 14, this.m_8104(ThemeColorRole.TEXT, f_28426));
+      this.m_8057(ClickGuiUtils.m_801(f_28427), var1, var2 + f_28428, TEXT_SIZE, this.m_8104(ThemeColorRole.SUR_TEXT, f_28429));
    }
 
    private boolean m_8074(float var1, float var2, float var3, float var4) {
@@ -788,7 +803,7 @@ public final class GuiRenderer3 {
          var1.m_3942() ? ClickGuiUtils.m_801(f_28300) : ClickGuiUtils.m_801(f_28301),
          var4 + f_28302,
          var5 + f_28303,
-         9,
+         TEXT_SIZE,
          this.m_8104(var7 > f_28304 ? ThemeColorRole.TEXT : ThemeColorRole.SUR_TEXT, f_28305)
       );
    }
@@ -836,6 +851,7 @@ public final class GuiRenderer3 {
          if (this.autoBuyTab == 1) this.drawAutoBuySettings(var5, var2);
          else if (this.autoBuyTab == 2) this.drawPurchaseHistory(var5);
          else if (this.autoBuyTab == 3) this.drawBanList(var5);
+         else if (this.autoBuyTab == 4) this.drawTelegram(var5.getTelegram());
          else var11 = this.m_8093(this.f_28219, var2, var3, var5);
          if (var11 != null) {
             String var12 = var11.price() <= 1L ? ClickGuiUtils.m_801(f_28251) : var5.m_3901(var11.price()) + ClickGuiUtils.m_801(f_28252);
@@ -862,17 +878,17 @@ public final class GuiRenderer3 {
    }
 
    private String m_8092(String var1, float var2, int var3) {
-      if (AimbotComponent5.m_4847(ArmorDurabilityUtils.m_9588(), var1, var3) <= var2) {
+      if (this.textWidth(var1, var3) <= var2) {
          return var1;
       }
 
       String var4 = var1;
 
-      while (var4.length() > 1 && AimbotComponent5.m_4847(ArmorDurabilityUtils.m_9588(), var4 + "", var3) > var2) {
+      while (var4.length() > 1 && this.textWidth(var4 + "…", var3) > var2) {
          var4 = var4.substring(0, var4.length() - 1);
       }
 
-      return var4 + "";
+      return var4 + "…";
    }
 
    private AutoBuy.EfEV0McZpW4GEOT8 m_8093(List<AutoBuy.EfEV0McZpW4GEOT8> var1, float var2, float var3, AutoBuy var4) {
@@ -929,12 +945,11 @@ public final class GuiRenderer3 {
             AimbotComponent5.m_4817(var19, var14, var20, f_28379, f_28380, var25);
             float var27 = f_28381 + var17 * 2.0F;
             this.m_8084(var12.stack(), var19 + f_28382, var14 + (f_28383 - var27) * f_28384, var27);
-            AimbotComponent5.m_4866(
-               ArmorDurabilityUtils.m_9588(),
-               this.m_8092(ClickGuiUtils.m_801(var12.name()), var20 - f_28385, 11),
+            this.drawText(
+               this.m_8092(ClickGuiUtils.m_801(var12.name()), var20 - f_28385, 13),
                var19 + f_28386,
                var14 + f_28387,
-               11,
+               13,
                this.m_8104(ThemeColorRole.TEXT, var21 * f_28388)
             );
             if (var12 == this.f_28226) {
@@ -943,36 +958,33 @@ public final class GuiRenderer3 {
                float var30 = var20 - f_28391;
                AimbotComponent5.m_4817(var28, var29, var30, f_28392, f_28393, this.m_8102(f_28394, f_28395));
                String var31 = System.currentTimeMillis() % f_28396 < f_28397 ? f_28398 : "";
-               AimbotComponent5.m_4866(
-                  ArmorDurabilityUtils.m_9588(),
+               this.drawText(
                   ClickGuiUtils.m_801(f_28399) + this.f_28227 + var31,
                   var28 + f_28400,
                   var29 + f_28401,
-                  9,
+                  TEXT_SIZE,
                   this.m_8104(ThemeColorRole.TEXT, f_28402)
                );
             } else {
                boolean var33 = var12.price() <= 1L;
                String var34 = var33 ? ClickGuiUtils.m_801(f_28403) : var4.m_3901(var12.price());
                int var35 = var33 ? this.m_8079(ThemeColorRole.SUR_TEXT) : this.m_8079(ThemeColorRole.MAIN);
-               AimbotComponent5.m_4866(
-                  ArmorDurabilityUtils.m_9588(),
+               this.drawText(
                   var34,
                   var19 + f_28404,
                   var14 + f_28405,
-                  9,
+                  TEXT_SIZE,
                   AmbienceUtils.m_2306(
                      var35, this.m_8075(var33 ? ThemeColorRole.SUR_TEXT : ThemeColorRole.MAIN) * var21 * (var33 ? this.m_8066() : 1.0F)
                   )
                );
             }
 
-            AimbotComponent5.m_4866(
-               ArmorDurabilityUtils.m_9588(),
+            this.drawText(
                f_28406,
                var19 + var20 - f_28407,
-               var14 + f_28408,
-               13,
+               var14 + f_28408 - 1.0F,
+               15,
                this.m_8104(ThemeColorRole.SUR_TEXT, var21 * (f_28409 + var17 * f_28410))
             );
             AimbotComponent5.m_4864(var26);
@@ -1115,7 +1127,7 @@ public final class GuiRenderer3 {
       return this.m_8107() - f_28241 - f_28242;
    }
 
-   public GuiRenderer3(Screen_8 var1) {
+   public GuiRenderer3(ClickGuiHost var1) {
       this.f_28214 = new BoundedAnimation(0.0F, f_28228, ArrowsUtils.f_19100);
       this.f_28215 = new HashMap<>();
       this.f_28216 = new HashMap<>();
@@ -1171,6 +1183,11 @@ public final class GuiRenderer3 {
    }
 
    private int m_8104(ThemeColorRole var1, float var2) {
+      if (var1 == ThemeColorRole.SUR_TEXT) {
+         // The plain secondary colour is lost on the translucent panel.
+         int readable = AmbienceUtils.m_2302(this.m_8079(var1), this.m_8079(ThemeColorRole.TEXT), 0.5F);
+         return AmbienceUtils.m_2306(readable, this.m_8090(var1, ThemeColorRole.TEXT, 0.5F) * var2);
+      }
       return AmbienceUtils.m_2306(this.m_8079(var1), this.m_8075(var1) * var2);
    }
 
@@ -1191,55 +1208,151 @@ public final class GuiRenderer3 {
       return this.f_28213.getModuleViewportHeight();
    }
 
-   private float settingsTabWidth() { return Math.max(36, (this.m_8096() - 132) / 4); }
+   /** Largest tab text size at which every title fits next to the AutoBuy button. */
+   private int tabTextSize() {
+      int size = TEXT_SIZE;
+      while (size > 8 && this.tabPadding(size) < 3.0F) size--;
+      return size;
+   }
+
+   /** Free space inside one tab, shared equally so that longer titles get wider tabs. */
+   private float tabPadding(int size) {
+      float free = this.m_8059() - this.m_8101() - 8.0F - TAB_GAP * TAB_TITLES.length;
+      for (String title : TAB_TITLES) free -= this.textWidth(title, size);
+      return free / TAB_TITLES.length;
+   }
+
+   /** Left edge of every tab, followed by the left edge of the AutoBuy button. */
+   private float[] tabEdges(int size) {
+      float[] edges = new float[TAB_TITLES.length + 1];
+      float padding = Math.max(0.0F, this.tabPadding(size));
+      edges[0] = this.m_8101() + 8.0F;
+      for (int i = 0; i < TAB_TITLES.length; i++) {
+         edges[i + 1] = edges[i] + this.textWidth(TAB_TITLES[i], size) + padding + TAB_GAP;
+      }
+      return edges;
+   }
 
    private void drawAutoBuyTabs() {
-      float x = this.m_8101() + 8;
       float y = this.m_8083();
-      float w = settingsTabWidth();
-      String[] titles = {"Покупки", "Настройки", "История", "Бан-лист"};
-      for (int i = 0; i < titles.length; i++) {
+      int size = this.tabTextSize();
+      float[] edges = this.tabEdges(size);
+      for (int i = 0; i < TAB_TITLES.length; i++) {
          boolean selected = this.autoBuyTab == i;
-         AimbotComponent5.m_4817(x + i * (w + 4), y, w, 25, 6,
+         float w = edges[i + 1] - edges[i] - TAB_GAP;
+         AimbotComponent5.m_4817(edges[i], y, w, 25, 6,
             this.m_8104(selected ? ThemeColorRole.SELECTED : ThemeColorRole.DEACTIVE_STATE, selected ? 0.55F : 0.2F));
-         this.m_8057(this.m_8092(titles[i], w - 6, 8), x + i * (w + 4) + w / 2, y + 8, 8,
+         this.m_8057(TAB_TITLES[i], edges[i] + w / 2, centeredTextY(y, 25, size), size,
             this.m_8104(selected ? ThemeColorRole.TEXT : ThemeColorRole.SUR_TEXT, 0.95F));
       }
    }
 
+   private static float centeredTextY(float y, float height, int size) {
+      return y + height / 2 - CAP_MIDDLE * size;
+   }
+
+   /**
+    * Font size whose lowercase letters are a whole number of screen pixels tall at the menu scale.
+    * Otherwise the top edge of the letters falls between two pixels and small text looks blurry.
+    */
+   private static float sharpSize(int size, float scale) {
+      if (scale <= 0.0F) return size;
+      float pixels = X_HEIGHT * size * scale;
+      return (float)Math.max(1.0, Math.floor(pixels + 0.4F)) / (X_HEIGHT * scale);
+   }
+
+   private static float textWidth(String text, int size, float scale) {
+      return ArmorDurabilityUtils.m_9588().m_7383().m_2157(NameProtectComponent.m_988(text), sharpSize(size, scale), 0.0F);
+   }
+
+   private float textWidth(String text, int size) {
+      return textWidth(text, size, this.f_28213.getTextScale());
+   }
+
+   /** Draws text with its baseline on the pixel grid. */
+   private static void drawText(String text, float x, float y, int size, int color, float scale) {
+      float ascender = ArmorDurabilityUtils.m_9588().m_7383().m_2151().m_4106();
+      float height = Minecraft.getInstance().getWindow().getScreenHeight();
+      Matrix4f matrix = AimbotComponent5.m_4853();
+      float baseline = y + ascender * size;
+      float pixel = (1.0F - matrix.m11() * (1.0F - baseline * 2.0F / height) - matrix.m31()) * height / 2.0F;
+      if (matrix.m11() > 0.0F) baseline += (Math.round(pixel) - pixel) / matrix.m11();
+      float sharp = sharpSize(size, scale);
+      AimbotComponent5.m_4857(ArmorDurabilityUtils.m_9588(), text, x, baseline - ascender * sharp, sharp, color, 0.0F, 0.5F, 1.0F);
+   }
+
+   private void drawText(String text, float x, float y, int size, int color) {
+      drawText(text, x, y, size, color, this.f_28213.getTextScale());
+   }
+
    private void settingsText(String text, float x, float y, int size, ThemeColorRole color) {
-      AimbotComponent5.m_4866(ArmorDurabilityUtils.m_9588(), text, x, y, size, this.m_8104(color, 0.95F));
+      this.drawText(text, x, y, size, this.m_8104(color, 0.95F));
+   }
+
+   private void drawTelegram(dev.dimasik.client.module.autobuy.telegram.TelegramBot bot) {
+      float x = this.m_8101() + 12, y = this.m_8069(), w = this.m_8096() - 24;
+      AimbotComponent5.m_4860(x, y, w, this.m_8099());
+      telegramButton("Telegram-бот: " + (bot.isEnabled() ? "ВКЛ" : "ВЫКЛ"), x, y + 5, w,
+         bot.isEnabled() ? ThemeColorRole.MAIN : ThemeColorRole.DEACTIVE_STATE);
+      telegramButton("Вставить токен из буфера", x, y + 35, w, ThemeColorRole.DEACTIVE_STATE);
+      settingsText(this.m_8092("Токен: " + bot.maskedToken(), w, TEXT_SIZE), x + 2, y + 66, TEXT_SIZE, ThemeColorRole.TEXT);
+      settingsText(this.m_8092(bot.status(), w, TEXT_SIZE), x + 2, y + 82, TEXT_SIZE, ThemeColorRole.TEXT);
+      if (bot.isPaired()) {
+         settingsText("Чат привязан", x + 2, y + 99, TEXT_SIZE, ThemeColorRole.MAIN);
+         telegramButton("Отвязать чат", x, y + 118, w, ThemeColorRole.DEACTIVE_STATE);
+      } else if (bot.isEnabled() && bot.hasToken()) {
+         settingsText("Отправьте боту код: " + bot.pairingCode(), x + 2, y + 101, 14, ThemeColorRole.MAIN);
+      }
+      String[] help = {"1. Создайте бота у @BotFather", "2. Скопируйте токен и вставьте", "3. Включите бота",
+         "4. Напишите ему код с экрана"};
+      for (int i = 0; i < help.length; i++) {
+         settingsText(this.m_8092(help[i], w, TEXT_SIZE), x + 2, y + 150 + i * 18, TEXT_SIZE, ThemeColorRole.TEXT);
+      }
+      AimbotComponent5.m_4828();
+   }
+
+   private void telegramButton(String label, float x, float y, float w, ThemeColorRole color) {
+      AimbotComponent5.m_4817(x, y, w, 23, 5, this.m_8104(color, 0.4F));
+      this.m_8057(this.m_8092(label, w - 8, TEXT_SIZE), x + w / 2, centeredTextY(y, 23, TEXT_SIZE), TEXT_SIZE, this.m_8104(ThemeColorRole.TEXT, 0.95F));
+   }
+
+   private void clickTelegram(dev.dimasik.client.module.autobuy.telegram.TelegramBot bot, float mouseX, float mouseY) {
+      float x = this.m_8101() + 12, y = this.m_8069(), w = this.m_8096() - 24;
+      if (m_8065(mouseX, mouseY, x, y + 5, w, 23)) bot.setEnabled(!bot.isEnabled());
+      else if (m_8065(mouseX, mouseY, x, y + 35, w, 23)) {
+         bot.setToken(net.minecraft.client.Minecraft.getInstance().keyboardHandler.getClipboard());
+      } else if (bot.isPaired() && m_8065(mouseX, mouseY, x, y + 118, w, 23)) bot.unpair();
    }
 
    private void drawBanList(AutoBuy owner) {
       float x = this.m_8101() + 12, y = this.m_8069(), w = this.m_8096() - 24;
-      if (!owner.isHolyWorld()) { settingsText("Бан-лист доступен в HolyWorld", x, y + 12, 9, ThemeColorRole.SUR_TEXT); return; }
-      AimbotComponent5.m_4817(x, y + 5, w - 65, 23, 5, this.m_8104(ThemeColorRole.DEACTIVE_STATE, 0.3F));
-      settingsText("Бан-лист: " + (owner.isHolyBanListEnabled() ? "ВКЛ" : "ВЫКЛ"), x + 5, y + 12, 9, ThemeColorRole.TEXT);
-      AimbotComponent5.m_4817(x + w - 60, y + 5, 60, 23, 5, this.m_8104(ThemeColorRole.DEACTIVE_STATE, 0.3F));
-      this.m_8057("Очистить", x + w - 30, y + 12, 8, this.m_8104(ThemeColorRole.TEXT, 0.95F));
-      AimbotComponent5.m_4817(x, y + 35, w - 54, 22, 5, this.m_8104(ThemeColorRole.DEACTIVE_STATE, 0.3F));
-      settingsText(this.m_8092(banNick.isEmpty() && !editingBanNick ? "Ник продавца..." : banNick + (editingBanNick ? "_" : ""), w - 64, 9), x + 5, y + 42, 9, ThemeColorRole.TEXT);
-      AimbotComponent5.m_4817(x + w - 50, y + 35, 50, 22, 5, this.m_8104(ThemeColorRole.MAIN, 0.5F));
-      this.m_8057("Добавить", x + w - 25, y + 42, 8, this.m_8104(ThemeColorRole.TEXT, 0.95F));
+      if (!owner.isHolyWorld()) { settingsText("Бан-лист доступен в HolyWorld", x, y + 9, TEXT_SIZE, ThemeColorRole.SUR_TEXT); return; }
+      AimbotComponent5.m_4817(x, y + 5, w - 75, 23, 5, this.m_8104(ThemeColorRole.DEACTIVE_STATE, 0.3F));
+      settingsText("Бан-лист: " + (owner.isHolyBanListEnabled() ? "ВКЛ" : "ВЫКЛ"), x + 7, centeredTextY(y + 5, 23, TEXT_SIZE), TEXT_SIZE, ThemeColorRole.TEXT);
+      AimbotComponent5.m_4817(x + w - 70, y + 5, 70, 23, 5, this.m_8104(ThemeColorRole.DEACTIVE_STATE, 0.3F));
+      this.m_8057("Очистить", x + w - 35, centeredTextY(y + 5, 23, TEXT_SIZE), TEXT_SIZE, this.m_8104(ThemeColorRole.TEXT, 0.95F));
+      AimbotComponent5.m_4817(x, y + 35, w - 74, 22, 5, this.m_8104(ThemeColorRole.DEACTIVE_STATE, 0.3F));
+      settingsText(this.m_8092(banNick.isEmpty() && !editingBanNick ? "Ник продавца..." : banNick + (editingBanNick ? "_" : ""), w - 88, TEXT_SIZE), x + 7, centeredTextY(y + 35, 22, TEXT_SIZE), TEXT_SIZE, ThemeColorRole.TEXT);
+      AimbotComponent5.m_4817(x + w - 70, y + 35, 70, 22, 5, this.m_8104(ThemeColorRole.MAIN, 0.5F));
+      this.m_8057("Добавить", x + w - 35, centeredTextY(y + 35, 22, TEXT_SIZE), TEXT_SIZE, this.m_8104(ThemeColorRole.TEXT, 0.95F));
       AimbotComponent5.m_4817(x, y + 62, w, 22, 5, this.m_8104(ThemeColorRole.MAIN, 0.45F));
-      this.m_8057(owner.isStaffDownloading() ? "Загрузка..." : "Выкачать модераторов", x + w / 2, y + 69, 8, this.m_8104(ThemeColorRole.TEXT, 0.95F));
-      settingsText(this.m_8092(owner.getStaffImportStatus(), w, 8), x + 2, y + 90, 8, ThemeColorRole.SUR_TEXT);
-      settingsText(this.m_8092(owner.getStaffApiStatus(), w - 4, 8), x + 2, y + 103, 8, ThemeColorRole.SUR_TEXT);
-      AimbotComponent5.m_4817(x, y + 116, w, 22, 5, this.m_8104(ThemeColorRole.DEACTIVE_STATE, 0.3F));
-      this.m_8057("Копировать debug", x + w / 2, y + 123, 8, this.m_8104(ThemeColorRole.TEXT, 0.95F));
-      AimbotComponent5.m_4817(x, y + 145, w, 22, 5, this.m_8104(ThemeColorRole.MAIN, 0.35F));
-      this.m_8057("Импорт JSON из буфера", x + w / 2, y + 152, 8, this.m_8104(ThemeColorRole.TEXT, 0.95F));
-      float height = Math.max(1, this.m_8099() - 174), content = owner.holyBannedSellers().size() * 25F;
+      this.m_8057(owner.isStaffDownloading() ? "Загрузка..." : "Выкачать модераторов", x + w / 2, centeredTextY(y + 62, 22, TEXT_SIZE), TEXT_SIZE, this.m_8104(ThemeColorRole.TEXT, 0.95F));
+      settingsText(this.m_8092(owner.getStaffImportStatus(), w, TEXT_SIZE), x + 2, y + 86, TEXT_SIZE, ThemeColorRole.SUR_TEXT);
+      settingsText(this.m_8092(owner.getStaffApiStatus(), w - 4, TEXT_SIZE), x + 2, y + 102, TEXT_SIZE, ThemeColorRole.SUR_TEXT);
+      AimbotComponent5.m_4817(x, y + 120, w, 22, 5, this.m_8104(ThemeColorRole.DEACTIVE_STATE, 0.3F));
+      this.m_8057("Копировать debug", x + w / 2, centeredTextY(y + 120, 22, TEXT_SIZE), TEXT_SIZE, this.m_8104(ThemeColorRole.TEXT, 0.95F));
+      AimbotComponent5.m_4817(x, y + 149, w, 22, 5, this.m_8104(ThemeColorRole.MAIN, 0.35F));
+      this.m_8057("Импорт JSON из буфера", x + w / 2, centeredTextY(y + 149, 22, TEXT_SIZE), TEXT_SIZE, this.m_8104(ThemeColorRole.TEXT, 0.95F));
+      float height = Math.max(1, this.m_8099() - 178), content = owner.holyBannedSellers().size() * 25F;
       banScroll = Mth.clamp(banScroll, -Math.max(0, content - height), 0);
-      AimbotComponent5.m_4860(x, y + 174, w, height);
-      if (owner.holyBannedSellers().isEmpty()) settingsText("Список пуст", x + 4, y + 181, 9, ThemeColorRole.SUR_TEXT);
+      AimbotComponent5.m_4860(x, y + 178, w, height);
+      if (owner.holyBannedSellers().isEmpty()) settingsText("Список пуст", x + 4, y + 182, TEXT_SIZE, ThemeColorRole.SUR_TEXT);
       for (int i = 0; i < owner.holyBannedSellers().size(); i++) {
-         float row = y + 174 + banScroll + i * 25;
-         if (row + 23 < y + 174 || row > y + this.m_8099()) continue;
+         float row = y + 178 + banScroll + i * 25;
+         if (row + 23 < y + 178 || row > y + this.m_8099()) continue;
          AimbotComponent5.m_4817(x, row, w, 23, 5, this.m_8104(ThemeColorRole.DEACTIVE_STATE, 0.2F));
-         settingsText(this.m_8092(owner.holyBannedSellers().get(i), w - 32, 9), x + 5, row + 7, 9, ThemeColorRole.TEXT);
-         settingsText("×", x + w - 15, row + 6, 10, ThemeColorRole.TEXT);
+         settingsText(this.m_8092(owner.holyBannedSellers().get(i), w - 34, TEXT_SIZE), x + 7, centeredTextY(row, 23, TEXT_SIZE), TEXT_SIZE, ThemeColorRole.TEXT);
+         settingsText("×", x + w - 17, centeredTextY(row, 23, 14), 14, ThemeColorRole.TEXT);
       }
       AimbotComponent5.m_4828();
    }
@@ -1249,17 +1362,17 @@ public final class GuiRenderer3 {
       float x = this.m_8101() + 12;
       float y = this.m_8069();
       float width = this.m_8096() - 24;
-      settingsText("За сеанс · " + entries.size(), x + 2, y + 8, 9, ThemeColorRole.SUR_TEXT);
+      settingsText("За сеанс · " + entries.size(), x + 2, centeredTextY(y + 3, 21, TEXT_SIZE), TEXT_SIZE, ThemeColorRole.SUR_TEXT);
       AimbotComponent5.m_4817(x + width - 74, y + 3, 74, 21, 5, this.m_8104(ThemeColorRole.DEACTIVE_STATE, 0.3F));
-      this.m_8057("Очистить", x + width - 37, y + 9, 8, this.m_8104(ThemeColorRole.SUR_TEXT, 0.95F));
+      this.m_8057("Очистить", x + width - 37, centeredTextY(y + 3, 21, TEXT_SIZE), TEXT_SIZE, this.m_8104(ThemeColorRole.SUR_TEXT, 0.95F));
       float top = y + 33;
       float height = Math.max(1, this.m_8099() - 33);
       float content = entries.size() * 66F;
       historyScroll = Mth.clamp(historyScroll, -Math.max(0, content - height), 0);
       AimbotComponent5.m_4860(x, top, width, height);
       if (entries.isEmpty()) {
-         this.m_8057("Покупок пока нет", x + width / 2, top + 36, 11, this.m_8104(ThemeColorRole.TEXT, 0.95F));
-         this.m_8057("Здесь появятся успешные покупки", x + width / 2, top + 57, 8, this.m_8104(ThemeColorRole.SUR_TEXT, 0.8F));
+         this.m_8057("Покупок пока нет", x + width / 2, top + 34, 14, this.m_8104(ThemeColorRole.TEXT, 0.95F));
+         this.m_8057("Здесь появятся успешные покупки", x + width / 2, top + 56, TEXT_SIZE, this.m_8104(ThemeColorRole.SUR_TEXT, 0.8F));
       }
       long now = System.currentTimeMillis();
       for (int i = 0; i < entries.size(); i++) {
@@ -1269,12 +1382,12 @@ public final class GuiRenderer3 {
          AimbotComponent5.m_4817(x, row, width - 5, 61, 7, this.m_8104(ThemeColorRole.DEACTIVE_STATE, 0.22F));
          ItemStack icon = owner.historyIcon(entry);
          this.m_8084(icon, x + 8, row + 10, 25);
-         settingsText(this.m_8092(entry.displayName(), width - 52, 10), x + 42, row + 8, 10, ThemeColorRole.TEXT);
-         settingsText(entry.formattedPrice(), x + 42, row + 25, 10, ThemeColorRole.MAIN);
+         settingsText(this.m_8092(entry.displayName(), width - 52, 13), x + 42, row + 5, 13, ThemeColorRole.TEXT);
+         settingsText(entry.formattedPrice(), x + 42, row + 23, TEXT_SIZE, ThemeColorRole.MAIN);
          String age = entry.age(now);
-         float ageWidth = AimbotComponent5.m_4847(ArmorDurabilityUtils.m_9588(), age, 8);
-         settingsText(this.m_8092("Продавец: " + entry.seller(), width - ageWidth - 30, 8), x + 8, row + 46, 8, ThemeColorRole.SUR_TEXT);
-         settingsText(age, x + width - ageWidth - 12, row + 46, 8, ThemeColorRole.SUR_TEXT);
+         float ageWidth = this.textWidth(age, TEXT_SIZE);
+         settingsText(this.m_8092("Продавец: " + entry.seller(), width - ageWidth - 30, TEXT_SIZE), x + 8, row + 42, TEXT_SIZE, ThemeColorRole.SUR_TEXT);
+         settingsText(age, x + width - ageWidth - 12, row + 42, TEXT_SIZE, ThemeColorRole.SUR_TEXT);
       }
       AimbotComponent5.m_4828();
       if (content > height) {
@@ -1287,9 +1400,9 @@ public final class GuiRenderer3 {
    private void drawSettingsSlider(String title, String value, float y, float fraction) {
       float x = this.m_8101() + 16;
       float w = this.m_8096() - 32;
-      settingsText(title, x, y, 10, ThemeColorRole.TEXT);
-      float textWidth = AimbotComponent5.m_4847(ArmorDurabilityUtils.m_9588(), value, 10);
-      settingsText(value, x + w - textWidth, y, 10, ThemeColorRole.MAIN);
+      settingsText(title, x, y, SETTINGS_TEXT_SIZE, ThemeColorRole.TEXT);
+      float textWidth = this.textWidth(value, SETTINGS_TEXT_SIZE);
+      settingsText(value, x + w - textWidth, y, SETTINGS_TEXT_SIZE, ThemeColorRole.MAIN);
       float filled = w * Mth.clamp(fraction, 0, 1);
       AimbotComponent5.m_4817(x, y + 24, w, 4, 2, this.m_8104(ThemeColorRole.DEACTIVE_STATE, 0.8F));
       AimbotComponent5.m_4817(x, y + 24, Math.max(4, filled), 4, 2, this.m_8104(ThemeColorRole.MAIN, 0.85F));
@@ -1309,27 +1422,27 @@ public final class GuiRenderer3 {
       AimbotComponent5.m_4817(x, y + 130, 16, 16, 4,
          this.m_8104(owner.isAutoSellEnabled() ? ThemeColorRole.MAIN : ThemeColorRole.DEACTIVE_STATE, 0.9F));
       if (owner.isAutoSellEnabled()) settingsText("✓", x + 3, y + 132, 11, ThemeColorRole.TEXT);
-      settingsText("Автопродажа", x + 25, y + 132, 11, ThemeColorRole.TEXT);
+      settingsText("Автопродажа", x + 25, centeredTextY(y + 130, 16, SETTINGS_TEXT_SIZE), SETTINGS_TEXT_SIZE, ThemeColorRole.TEXT);
       float parserX = x + (this.m_8096() - 32) / 2;
       AimbotComponent5.m_4817(parserX, y + 130, 16, 16, 4,
          this.m_8104(owner.m_3943() ? ThemeColorRole.MAIN : ThemeColorRole.DEACTIVE_STATE, 0.9F));
       if (owner.m_3943()) settingsText("✓", parserX + 3, y + 132, 11, ThemeColorRole.TEXT);
       String parserLabel = owner.m_3943() ? "Парсер " + owner.getParserProgress() : "Парсер";
-      settingsText(this.m_8092(parserLabel, Math.max(20, (this.m_8096() - 32) / 2 - 27), 10), parserX + 25, y + 132, 10, ThemeColorRole.TEXT);
-      AimbotComponent5.m_4817(x, y + 152, 16, 16, 4,
+      settingsText(this.m_8092(parserLabel, Math.max(20, (this.m_8096() - 32) / 2 - 27), SETTINGS_TEXT_SIZE), parserX + 25, centeredTextY(y + 130, 16, SETTINGS_TEXT_SIZE), SETTINGS_TEXT_SIZE, ThemeColorRole.TEXT);
+      AimbotComponent5.m_4817(x, y + 156, 16, 16, 4,
          this.m_8104(owner.isAutoSellV2Enabled() ? ThemeColorRole.MAIN : ThemeColorRole.DEACTIVE_STATE, 0.9F));
-      if (owner.isAutoSellV2Enabled()) settingsText("✓", x + 3, y + 154, 11, ThemeColorRole.TEXT);
-      settingsText("Авто продажа в2", x + 25, y + 154, 11, ThemeColorRole.TEXT);
-      AimbotComponent5.m_4817(parserX, y + 152, 16, 16, 4,
+      if (owner.isAutoSellV2Enabled()) settingsText("✓", x + 3, y + 158, 11, ThemeColorRole.TEXT);
+      settingsText("Авто продажа в2", x + 25, centeredTextY(y + 156, 16, SETTINGS_TEXT_SIZE), SETTINGS_TEXT_SIZE, ThemeColorRole.TEXT);
+      AimbotComponent5.m_4817(parserX, y + 156, 16, 16, 4,
          this.m_8104(owner.isAutoResellEnabled() ? ThemeColorRole.MAIN : ThemeColorRole.DEACTIVE_STATE, 0.9F));
-      if (owner.isAutoResellEnabled()) settingsText("✓", parserX + 3, y + 154, 11, ThemeColorRole.TEXT);
-      settingsText("Авто-реселл", parserX + 25, y + 154, 10, ThemeColorRole.TEXT);
+      if (owner.isAutoResellEnabled()) settingsText("✓", parserX + 3, y + 158, 11, ThemeColorRole.TEXT);
+      settingsText("Авто-реселл", parserX + 25, centeredTextY(y + 156, 16, SETTINGS_TEXT_SIZE), SETTINGS_TEXT_SIZE, ThemeColorRole.TEXT);
       drawSettingsSlider("Наценка", owner.getSellMarkupPercent() + "%", y + SETTINGS_SLIDER_Y[2], owner.getSellMarkupPercent() / 100F);
       drawSettingsSlider("Мин. прочность", owner.getMinDurabilityPercent() + "%", y + SETTINGS_SLIDER_Y[3], owner.getMinDurabilityPercent() / 100F);
       int saleDelay = owner.getSaleDelaySeconds();
       drawSettingsSlider("Интервал продаж", saleDelay + " с", y + SETTINGS_SLIDER_Y[5],
          (float)(saleDelay - AutoBuy.MIN_SALE_DELAY_SECONDS) / (AutoBuy.MAX_SALE_DELAY_SECONDS - AutoBuy.MIN_SALE_DELAY_SECONDS));
-      settingsText(this.m_8092(owner.getAutoSellStatus(), this.m_8096() - 32, 9), x, y + 295, 9, ThemeColorRole.SUR_TEXT);
+      settingsText(this.m_8092(owner.getAutoSellStatus(), this.m_8096() - 32, TEXT_SIZE), x, y + 303, TEXT_SIZE, ThemeColorRole.SUR_TEXT);
       AimbotComponent5.m_4828();
    }
 

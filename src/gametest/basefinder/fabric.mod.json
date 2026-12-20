@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "skadi-brewer-tests",
+  "version": "1",
+  "environment": "client",
+  "entrypoints": {
+    "fabric-client-gametest": ["dev.dimasik.client.system.basefinder.BaseFinderSmoke"]
+  }
+}

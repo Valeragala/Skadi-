@@ -8,11 +8,20 @@ import net.minecraft.world.phys.Vec3;
 
 /** Translucent faces and soft, narrow borders using the xray quad pipeline. */
 public final class BoxHighlightRenderer {
+   public static final int ALL_FACES = 63;
+
    private BoxHighlightRenderer() {
    }
 
    /** Animated approximation of Wild's BlockESP surface using the existing quad pipeline. */
    public static void drawWildStyle(PoseStack poses, VertexConsumer vertices, Vec3 camera, AABB box, int color, double seconds) {
+      drawWildStyle(poses, vertices, camera, box, color, seconds, ALL_FACES, true);
+   }
+
+   /** {@code faces} has a bit per visible face: down, up, west, east, north, south. */
+   public static void drawWildStyle(
+      PoseStack poses, VertexConsumer vertices, Vec3 camera, AABB box, int color, double seconds, int faces, boolean borders
+   ) {
       float x0 = (float)(box.minX - camera.x), y0 = (float)(box.minY - camera.y), z0 = (float)(box.minZ - camera.z);
       float x1 = (float)(box.maxX - camera.x), y1 = (float)(box.maxY - camera.y), z1 = (float)(box.maxZ - camera.z);
       float size = Math.min(x1 - x0, Math.min(y1 - y0, z1 - z0));
@@ -26,14 +35,14 @@ public final class BoxHighlightRenderer {
       int top = ((int)(22 + pulse * 10) << 24) | light;
       int edgeBottom = ((int)(105 + pulse * 30) << 24) | rgb;
       int edgeTop = ((int)(90 + pulse * 30) << 24) | light;
-      float border = Math.min(0.012F, size * 0.025F);
+      float border = borders ? Math.min(0.012F, size * 0.025F) : 0.0F;
       PoseStack.Pose pose = poses.last();
-      face(pose, vertices, 1, y0, x0, z0, x1, z1, bottom, bottom, edgeBottom, edgeBottom, border);
-      face(pose, vertices, 1, y1, x0, z0, x1, z1, top, top, edgeTop, edgeTop, border);
-      face(pose, vertices, 0, x0, z0, y0, z1, y1, bottom, top, edgeBottom, edgeTop, border);
-      face(pose, vertices, 0, x1, z0, y0, z1, y1, bottom, top, edgeBottom, edgeTop, border);
-      face(pose, vertices, 2, z0, x0, y0, x1, y1, bottom, top, edgeBottom, edgeTop, border);
-      face(pose, vertices, 2, z1, x0, y0, x1, y1, bottom, top, edgeBottom, edgeTop, border);
+      if ((faces & 1) != 0) face(pose, vertices, 1, y0, x0, z0, x1, z1, bottom, bottom, edgeBottom, edgeBottom, border);
+      if ((faces & 2) != 0) face(pose, vertices, 1, y1, x0, z0, x1, z1, top, top, edgeTop, edgeTop, border);
+      if ((faces & 4) != 0) face(pose, vertices, 0, x0, z0, y0, z1, y1, bottom, top, edgeBottom, edgeTop, border);
+      if ((faces & 8) != 0) face(pose, vertices, 0, x1, z0, y0, z1, y1, bottom, top, edgeBottom, edgeTop, border);
+      if ((faces & 16) != 0) face(pose, vertices, 2, z0, x0, y0, x1, y1, bottom, top, edgeBottom, edgeTop, border);
+      if ((faces & 32) != 0) face(pose, vertices, 2, z1, x0, y0, x1, y1, bottom, top, edgeBottom, edgeTop, border);
    }
 
    public static void draw(PoseStack poses, VertexConsumer vertices, Vec3 camera, AABB box, int color) {
@@ -75,6 +84,7 @@ public final class BoxHighlightRenderer {
                             float u0, float v0, float u1, float v1,
                             int bottom, int top, int borderBottom, int borderTop, float width) {
       rectangle(pose, vertices, axis, plane, u0, v0, u1, v1, bottom, top);
+      if (width <= 0.0F) return;
       // Quad borders blend correctly; the old DEBUG_LINES pipeline is opaque.
       rectangle(pose, vertices, axis, plane, u0, v0, u1, v0 + width, borderBottom, borderBottom);
       rectangle(pose, vertices, axis, plane, u0, v1 - width, u1, v1, borderTop, borderTop);

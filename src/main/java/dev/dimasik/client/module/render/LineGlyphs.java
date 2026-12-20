@@ -1,5 +1,6 @@
 package dev.dimasik.client.module.render;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.IndexType;
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
@@ -513,7 +514,7 @@ public class LineGlyphs extends Module {
          if (var2 == 0) {
             var4.close();
          } else {
-            GpuBuffer var5 = null;
+            VisualUpload var5 = null;
 
             try {
                DrawState var6 = var4.drawState();
@@ -521,7 +522,7 @@ public class LineGlyphs extends Module {
                AutoStorageIndexBuffer var8 = RenderSystem.getSequentialBuffer(var6.primitiveTopology());
                GpuBuffer var9 = var8.getBuffer(var7);
                IndexType var10 = var8.type();
-               var5 = RenderSystem.getDevice().createBuffer(() -> f_19774, 32, var4.vertexBuffer());
+               var5 = VisualUpload.upload(() -> f_19774, 32, var4.vertexBuffer());
                RenderTarget var11 = f_11537.gameRenderer.mainRenderTarget();
                CommandEncoder var12 = RenderSystem.getDevice().createCommandEncoder();
                RenderPass var13 = var12.createRenderPass(

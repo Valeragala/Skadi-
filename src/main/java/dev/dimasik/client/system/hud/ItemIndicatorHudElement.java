@@ -11,6 +11,7 @@ import dev.dimasik.client.system.inventory.ArrowsUtils2;
 import dev.dimasik.client.system.inventory.ItemShortcut;
 import dev.dimasik.client.system.ui.MouseButtonNames;
 import dev.dimasik.client.system.world.EntityComponent14;
+import dev.dimasik.client.system.world.WorldComponent8;
 
 
 import dev.dimasik.client.DimasikClient;
@@ -21,7 +22,14 @@ import dev.dimasik.client.setting.impl.SliderSetting;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import lombok.Generated;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionContents;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import org.joml.Vector4i;
@@ -35,6 +43,7 @@ public class ItemIndicatorHudElement extends HudElement implements HudRenderOpti
    private final Vector4f f_30687 = new Vector4f();
    private final Vector4i f_30688 = new Vector4i(-1);
    private final List<TextureSession.Class_6SoEwLZCu5bs5f6U> f_30689 = new ArrayList<>();
+   private final Map<ItemShortcut, WorldComponent8.LoKKlnZQ2TbAeIWv> rwItems = new IdentityHashMap<>();
    private final SliderSetting f_30690;
    private final EntityComponent14 f_30691;
    private final AhEvent2<AimAssistEvent> f_30692 = this::m_8633;
@@ -62,8 +71,8 @@ public class ItemIndicatorHudElement extends HudElement implements HudRenderOpti
    private static final String f_30714 = "KEY";
    private static final String f_30715 = "%.2fx";
 
-   private void m_8633(AimAssistEvent var1) {
-      if (f_11537.player != null && var1.m_6083() != null && DimasikClient.m_9057().m_9049().m_2801().m_3433().m_6177().m_7145(f_30698)) {
+   void m_8633(AimAssistEvent var1) {
+      if (BotHud.player() != null && var1.m_6083() != null && DimasikClient.m_9057().m_9049().m_2801().m_3433().m_6177().m_7145(f_30698)) {
          List var2 = this.m_8636();
          if (var2.isEmpty()) {
             this.m_4012(0.0F);
@@ -119,6 +128,14 @@ public class ItemIndicatorHudElement extends HudElement implements HudRenderOpti
                   float var21 = AimbotComponent5.m_4863(ArmorDurabilityUtils.m_9588(), var30, var20, var7);
                   ArrowsUtils2.m_5186(ArmorDurabilityUtils.m_9588(), var30, var19, var21, var7, var32);
                }
+               for (int i = 0; i < var2.size(); i++) {
+                  ItemShortcut shortcut = (ItemShortcut)var2.get(i);
+                  String count = Integer.toString(this.countItems(shortcut));
+                  int countSize = Math.max(7, Math.round(8.0F * var3));
+                  float countWidth = ArmorDurabilityUtils.m_9588().m_7383().m_2157(count, countSize, 0.0F);
+                  float x = var11 + i * (var4 + var5) + var4 - countWidth - 2.0F * var3;
+                  ArrowsUtils2.m_5186(ArmorDurabilityUtils.m_9588(), count, x, var12 + 2.0F * var3, countSize, -1);
+               }
             } finally {
                ArrowsUtils2.m_5193(ArmorDurabilityUtils.m_9588(), ArmorDurabilityUtils.m_9591());
                this.m_4005();
@@ -163,10 +180,48 @@ public class ItemIndicatorHudElement extends HudElement implements HudRenderOpti
       HolyWorldHelper var2 = DimasikClient.m_9057().m_9049().m_2801().m_3518();
       RwHelper var3 = DimasikClient.m_9057().m_9049().m_2801().m_3543();
       ArrayList var4 = new ArrayList();
+      this.rwItems.clear();
       this.m_8637(var4, var1 != null && var1.m_776() ? var1.m_711() : null);
       this.m_8637(var4, var2 != null && var2.m_776() ? var2.m_3141() : null);
-      this.m_8637(var4, var3 != null && var3.m_776() ? var3.m_9015() : null);
+      List<ItemShortcut> rwShortcuts = var3 != null && var3.m_776() ? var3.m_9015() : null;
+      if (rwShortcuts != null) {
+         WorldComponent8.LoKKlnZQ2TbAeIWv[] types = {
+            WorldComponent8.LoKKlnZQ2TbAeIWv.TRAP, WorldComponent8.LoKKlnZQ2TbAeIWv.ENDER_TRAP,
+            WorldComponent8.LoKKlnZQ2TbAeIWv.STONE_TRAP, WorldComponent8.LoKKlnZQ2TbAeIWv.HELL_TRAP,
+            WorldComponent8.LoKKlnZQ2TbAeIWv.ANTI_FLIGHT, WorldComponent8.LoKKlnZQ2TbAeIWv.DARK_PULSE
+         };
+         for (int i = 0; i < Math.min(rwShortcuts.size(), types.length); i++) this.rwItems.put(rwShortcuts.get(i), types[i]);
+      }
+      this.m_8637(var4, rwShortcuts);
       return var4;
+   }
+
+   private int countItems(ItemShortcut shortcut) {
+      int count = 0;
+      for (int slot = 0; slot < 36; slot++) {
+         ItemStack stack = BotHud.player().getInventory().getItem(slot);
+         if (stack.isEmpty() || stack.getItem() != shortcut.item()) continue;
+         WorldComponent8.LoKKlnZQ2TbAeIWv rwType = this.rwItems.get(shortcut);
+         if (rwType != null && WorldComponent8.m_7234(stack) != rwType) continue;
+         ItemStack template = shortcut.stack();
+         if (shortcut.item() == Items.SPLASH_POTION) {
+            PotionContents expected = template.get(DataComponents.POTION_CONTENTS);
+            PotionContents actual = stack.get(DataComponents.POTION_CONTENTS);
+            if (expected != null) {
+               if (!expected.equals(actual)) continue;
+            } else {
+               boolean healing = false;
+               if (actual != null) {
+                  for (var effect : actual.getAllEffects()) {
+                     if (effect.getEffect().equals(MobEffects.INSTANT_HEALTH)) healing = true;
+                  }
+               }
+               if (!healing) continue;
+            }
+         }
+         count += stack.getCount();
+      }
+      return count;
    }
 
    private void m_8637(List<ItemShortcut> var1, List<ItemShortcut> var2) {

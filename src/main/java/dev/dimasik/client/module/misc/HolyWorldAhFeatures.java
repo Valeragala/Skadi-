@@ -46,9 +46,25 @@ final class HolyWorldAhFeatures {
     HolyWorldAhFeatures(AhHelper owner) { this.owner = owner; }
     private boolean enabled() { return owner.isHolyWorld(); }
     Setting<?>[] settings() { return new Setting<?>[]{cheap, armor, armorColor, sword, swordColor, potion, potionColor, spheres, sphereTypes, damageColor, defenseColor, quick, confirm, sell, priceMode, discount, sellKey}; }
+    private static final java.util.regex.Pattern POTION_STRENGTH = java.util.regex.Pattern.compile("(?s).*(?:сила|strength)\\s*(?:iii|3).*?(?:06:00|6:00).*");
+    private static final java.util.regex.Pattern DURABILITY = java.util.regex.Pattern.compile("(?iu)(?:прочность|durability)\\s*:?\\s*(\\d+)\\s*/\\s*(\\d+)");
+    private static final Map<String, java.util.regex.Pattern> ENCHANT_PATTERNS = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Тултіп будується дорого, тому в межах одного аналізу сторінки рахуємо його для предмета лише раз. */
+    private final Map<ItemStack, String> tooltipCache = new IdentityHashMap<>();
+
+    int settingsKey() {
+        if (!enabled()) return 0;
+        return Objects.hash(cheap.m_8768(), armor.m_8768(), armorColor.m_8768(), sword.m_8768(), swordColor.m_8768(),
+            potion.m_8768(), potionColor.m_8768(), spheres.m_8768(), sphereTypes.m_7145("Урон 3 Броня 2"), sphereTypes.m_7145("Броня 3 Урон 2"),
+            damageColor.m_8768(), defenseColor.m_8768());
+    }
     void reset() { pending = null; sellStack = ItemStack.EMPTY; pendingAt = sellAt = sellTotal = 0; sellStage = 0; }
 
     void addHighlights(List<Slot> slots, Map<Integer,Integer> colors) {
+        try { addHighlights0(slots, colors); } finally { tooltipCache.clear(); }
+    }
+
+    private void addHighlights0(List<Slot> slots, Map<Integer,Integer> colors) {
         Slot[] best = new Slot[8]; double[] prices = new double[8]; Arrays.fill(prices, Double.POSITIVE_INFINITY);
         for (Slot slot : slots) {
             ItemStack stack = slot.getItem(); long total = HolyWorldAuctionPrice.total(stack);
@@ -64,7 +80,7 @@ final class HolyWorldAhFeatures {
                 boolean match = false;
                 if (contents != null) for (var effect : contents.getAllEffects()) if (effect.getEffect().equals(MobEffects.STRENGTH) && effect.getAmplifier() >= 2 && effect.getDuration() >= 7000 && effect.getDuration() <= 7400) { match = true; break; }
                 String text = tooltip(stack);
-                if (match || text.matches("(?s).*(?:сила|strength)\\s*(?:iii|3).*?(?:06:00|6:00).*")) consider(best,prices,6,slot,unit);
+                if (match || POTION_STRENGTH.matcher(text).matches()) consider(best,prices,6,slot,unit);
             }
             if (spheres.m_8768()) {
                 Lot lot = PriceParser.parseForMatch(stack);
@@ -90,6 +106,9 @@ final class HolyWorldAhFeatures {
         ItemEnchantments data=stack.get(DataComponents.ENCHANTMENTS); if (data!=null) for (var e:data.entrySet()) if (e.getKey().is(key)) return e.getIntValue(); return 0;
     }
     private String tooltip(ItemStack stack) {
+        return tooltipCache.computeIfAbsent(stack, this::buildTooltip);
+    }
+    private String buildTooltip(ItemStack stack) {
         StringBuilder out = new StringBuilder(stack.getHoverName().getString());
         try { for (var line : stack.getTooltipLines(net.minecraft.world.item.Item.TooltipContext.EMPTY, mc.player, net.minecraft.world.item.TooltipFlag.NORMAL)) out.append('\n').append(line.getString()); }
         catch (RuntimeException ignored) { }
@@ -99,12 +118,12 @@ final class HolyWorldAhFeatures {
     private boolean enchantLore(ItemStack stack, String name, int level) {
         String text = tooltip(stack);
         String roman = level == 5 ? "v" : "vii";
-        return java.util.regex.Pattern.compile("(?iu)(?<![\\p{L}])(?:" + name + ")\\s*:?\\s*(?:" + level + "|" + roman + ")(?![\\p{L}\\p{N}])").matcher(text).find();
+        return ENCHANT_PATTERNS.computeIfAbsent(name + "#" + level, k -> java.util.regex.Pattern.compile("(?iu)(?<![\\p{L}])(?:" + name + ")\\s*:?\\s*(?:" + level + "|" + roman + ")(?![\\p{L}\\p{N}])")).matcher(text).find();
     }
     private boolean wholeArmor(ItemStack stack) {
         int max = stack.getMaxDamage();
         if (max > 0 && max - stack.getDamageValue() <= max * .4) return false;
-        var matcher = java.util.regex.Pattern.compile("(?iu)(?:прочность|durability)\\s*:?\\s*(\\d+)\\s*/\\s*(\\d+)").matcher(tooltip(stack));
+        var matcher = DURABILITY.matcher(tooltip(stack));
         if (matcher.find()) try { long current = Long.parseLong(matcher.group(1)), maximum = Long.parseLong(matcher.group(2)); return maximum <= 0 || current > maximum * .4; } catch (NumberFormatException ignored) { return false; }
         return true;
     }

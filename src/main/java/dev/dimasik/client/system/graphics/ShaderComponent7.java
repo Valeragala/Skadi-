@@ -1,6 +1,8 @@
 package dev.dimasik.client.system.graphics;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import dev.dimasik.client.system.combat.AimAssistEvent3;
+import dev.dimasik.client.system.graphics.skadi.SkadiSurface;
 import dev.dimasik.client.system.combat.TargetUtils;
 import dev.dimasik.client.system.core.MinecraftContext;
 import dev.dimasik.client.system.ui.ThemeColorRole;
@@ -465,15 +467,14 @@ public final class ShaderComponent7 implements MinecraftContext {
    private static final String f_26704 = "Кристалики";
    private static final String f_26705 = "Молнии";
    private static final String f_26706 = "Кольцо";
-   private static final String f_26707 = "Обруч";
    private static final String f_26708 = "Призраки";
    private static final String f_26709 = "Кристалики";
    private static final String f_26710 = "Ромбики";
    private static final String f_26711 = "Молнии";
    private static final String f_26712 = "Куб";
-   private static final String f_26713 = "Квадрат";
    private static final String f_26714 = "Треугольник";
    private static final String f_26715 = "Пентограмма";
+   private static final String f_26716_dna = "ДНК";
    private static final String f_26716 = "Тип 3";
    private static final String f_26717 = "Тип 2";
    private static final int f_26718 = Integer.MIN_VALUE;
@@ -2165,7 +2166,7 @@ public final class ShaderComponent7 implements MinecraftContext {
    private static void m_7830(BufferBuilder var0, Identifier var1, boolean var2, RenderPipeline var3) {
       MeshData var4 = var0.build();
       if (var4 != null) {
-         GpuBuffer var5 = null;
+         VisualUpload var5 = null;
 
          try {
             DrawState var6 = var4.drawState();
@@ -2173,16 +2174,15 @@ public final class ShaderComponent7 implements MinecraftContext {
             AutoStorageIndexBuffer var8 = RenderSystem.getSequentialBuffer(var6.primitiveTopology());
             GpuBuffer var9 = var8.getBuffer(var7);
             IndexType var10 = var8.type();
-            var5 = RenderSystem.getDevice().createBuffer(() -> f_27883, 32, var4.vertexBuffer());
+            var5 = VisualUpload.upload(() -> f_27883, 32, var4.vertexBuffer());
             if (var2 && f_26628) {
-               ShaderComponent10.f_31830.m_8874(var5, var9, var10, var7, f_26629);
+               ShaderComponent10.f_31830.m_8874(var5.buffer(), var9, var10, var7, f_26629);
             }
 
-            RenderTarget var11 = f_11537.gameRenderer.mainRenderTarget();
             CommandEncoder var12 = RenderSystem.getDevice().createCommandEncoder();
             AbstractTexture var13 = f_11537.getTextureManager().getTexture(var1);
             RenderPass var14 = var12.createRenderPass(
-               () -> f_27882, var11.getColorTextureView(), Optional.empty(), var11.getDepthTextureView(), OptionalDouble.empty()
+               () -> f_27882, SkadiSurface.colorView(), Optional.empty(), SkadiSurface.depthView(), OptionalDouble.empty()
             );
 
             try {
@@ -2964,7 +2964,7 @@ public final class ShaderComponent7 implements MinecraftContext {
    private static void m_7854(BufferBuilder var0, RenderPipeline var1, boolean var2) {
       MeshData var3 = var0.build();
       if (var3 != null) {
-         GpuBuffer var4 = null;
+         VisualUpload var4 = null;
 
          try {
             DrawState var5 = var3.drawState();
@@ -2972,15 +2972,14 @@ public final class ShaderComponent7 implements MinecraftContext {
             AutoStorageIndexBuffer var7 = RenderSystem.getSequentialBuffer(var5.primitiveTopology());
             GpuBuffer var8 = var7.getBuffer(var6);
             IndexType var9 = var7.type();
-            var4 = RenderSystem.getDevice().createBuffer(() -> f_27881, 32, var3.vertexBuffer());
+            var4 = VisualUpload.upload(() -> f_27881, 32, var3.vertexBuffer());
             if (var2 && f_26628) {
-               ShaderComponent10.f_31830.m_8874(var4, var8, var9, var6, f_26629);
+               ShaderComponent10.f_31830.m_8874(var4.buffer(), var8, var9, var6, f_26629);
             }
 
-            RenderTarget var10 = f_11537.gameRenderer.mainRenderTarget();
             CommandEncoder var11 = RenderSystem.getDevice().createCommandEncoder();
             RenderPass var12 = var11.createRenderPass(
-               () -> f_27880, var10.getColorTextureView(), Optional.empty(), var10.getDepthTextureView(), OptionalDouble.empty()
+               () -> f_27880, SkadiSurface.colorView(), Optional.empty(), SkadiSurface.depthView(), OptionalDouble.empty()
             );
 
             try {
@@ -3562,7 +3561,7 @@ public final class ShaderComponent7 implements MinecraftContext {
    }
 
    public static void m_7876() {
-      if (f_26632 && f_26627 != null) {
+      if (f_26632 && f_26627 != null && !SkadiSurface.preview()) {
          f_26632 = false;
          RenderTarget var0 = f_11537.gameRenderer.mainRenderTarget();
          if (var0 != null && var0.getColorTextureView() != null) {
@@ -4222,6 +4221,13 @@ public final class ShaderComponent7 implements MinecraftContext {
    }
 
    private static void m_7913(BufferBuilder var0, BufferBuilder var1, RenderPipeline var2, int var3) {
+      if (SkadiSurface.preview()) {
+         // In the ClickGui preview there is no scene to blur the glow over, so both passes go straight to the box.
+         m_7929(var1, var2, null, false);
+         m_7825(var0, var2);
+         return;
+      }
+
       RenderTarget var4 = f_11537.gameRenderer.mainRenderTarget();
       if (var4 != null && var4.getColorTextureView() != null && var4.getDepthTextureView() != null) {
          TextureTarget var5 = m_7824(var4.width, var4.height);
@@ -4251,6 +4257,17 @@ public final class ShaderComponent7 implements MinecraftContext {
          if (var7 != null) {
             var7.close();
          }
+      }
+   }
+
+   /** Draws the effect right now, into the current surface, even while the world pass defers its effects. */
+   public static void drawPreviewNow(AimAssistEvent3 event, LivingEntity entity, String mode, int color, int second) {
+      boolean deferred = f_26644;
+      f_26644 = false;
+      try {
+         m_7914(event, entity, mode, color, second);
+      } finally {
+         f_26644 = deferred;
       }
    }
 
@@ -4358,9 +4375,6 @@ public final class ShaderComponent7 implements MinecraftContext {
                         m_7843(var0, var14, f_26543, var16, var18);
                      }
                      break;
-                  case f_26707:
-                     m_7917(var0, var14, f_26543, var16, var18);
-                     break;
                   case f_26708:
                      if (!f_26606.equals(f_26597)) {
                         m_7892();
@@ -4425,50 +4439,11 @@ public final class ShaderComponent7 implements MinecraftContext {
                   case f_26710:
                      m_7849(var0, var14, f_26543, var16, var4, var18, var5);
                      break;
-                  case f_26711:
-                     try {
-                        if (!f_26608.equals(f_26603)) {
-                           if (f_26731.equals(f_26608)) {
-                              ShaderComponent2.m_1844();
-                           }
-
-                           f_26558.clear();
-                           f_26617.clear();
-                           f_26623.clear();
-                           f_26559 = 0L;
-                           f_26618 = 0L;
-                           f_26624 = 0L;
-                           f_26608 = f_26603;
-                        }
-
-                        if (f_26732.equals(f_26603)) {
-                           m_7916(var0, var14, f_26543, var16, var18, var5, var8, var15);
-                        } else if (f_26733.equals(f_26603)) {
-                           ShaderComponent2.m_1853(f_11537.gameRenderer.mainCamera(), var13, f_26543, var18, var3, f_26596, f_26604 ? f_26734 : f_26735);
-                        } else {
-                           m_7907(var0, var14, f_26543, var16, var18, var5, var8);
-                        }
-                     } catch (Throwable var26) {
-                        var26.printStackTrace();
-                        f_26558.clear();
-                        f_26617.clear();
-                        f_26623.clear();
-                        f_26559 = 0L;
-                        f_26618 = 0L;
-                        f_26624 = 0L;
-                     }
-                     break;
-                  case f_26712:
-                     m_7959(var0, var14, f_26543, var16, f_26544, var7, var8, var15);
-                     break;
-                  case f_26713:
-                     m_7915(var0, var14, f_26543, var16, var18);
-                     break;
                   case f_26714:
                      m_7943(var0, var14, f_26543, var16, var18, var5);
                      break;
-                  case f_26715:
-                     m_7808(var0, var14, f_26543, var16, var18, var15);
+                  case f_26716_dna:
+                     m_7970(var0, var14, f_26543, var16, var17, var18, var5);
                }
             } finally {
                TargetUtils.m_9274(var0.m_5009());
@@ -4483,31 +4458,6 @@ public final class ShaderComponent7 implements MinecraftContext {
             f_26609.clear();
          }
       }
-   }
-
-   private static void m_7915(AimAssistEvent3 var0, Vec3 var1, LivingEntity var2, int var3, float var4) {
-      var1 = var1.subtract(f_11537.gameRenderer.mainCamera().position());
-      boolean var5 = f_27414.equals(f_26572);
-      float var6 = var2.hurtDuration <= 0 ? 0.0F : Mth.clamp((float)var2.hurtTime / var2.hurtDuration, 0.0F, 1.0F);
-      float var7 = Mth.lerpInt(f_26544, 2, 1) * (var5 ? f_27415 : f_27416);
-      float var8 = (float)Math.sin(f_26545 * f_27417) * f_27418;
-      int var9 = var3;
-      if (var5) {
-         int var10 = Mth.clamp((int)(AmbienceUtils.m_2309(var3) * (1.0F - var6) + f_27419 * var6), 0, 255);
-         int var11 = Mth.clamp((int)(AmbienceUtils.m_2299(var3) * (1.0F - var6)), 0, 255);
-         int var12 = Mth.clamp((int)(AmbienceUtils.m_2308(var3) * (1.0F - var6)), 0, 255);
-         var9 = AmbienceUtils.m_2303(var10, var11, var12, AmbienceUtils.m_2297(var3));
-      }
-
-      BufferBuilder var14 = m_7952();
-      PoseStack var15 = var0.m_5006();
-      var15.pushPose();
-      var15.translate(var1.x, var1.y + var2.getBbHeight() * f_27420, var1.z);
-      var15.mulPose(f_11537.gameRenderer.mainCamera().rotation());
-      var15.mulPose(Axis.ZP.rotationDegrees(var8));
-      m_7855(var14, var15.last().pose(), var7, m_7887(var9, var4));
-      var15.popPose();
-      m_7942(var14, var5 ? f_26512 : f_26511, true);
    }
 
    private static void m_7916(AimAssistEvent3 var0, Vec3 var1, LivingEntity var2, int var3, float var4, long var5, boolean var7, float var8) {
@@ -4597,35 +4547,52 @@ public final class ShaderComponent7 implements MinecraftContext {
       }
    }
 
-   private static void m_7917(AimAssistEvent3 var0, Vec3 var1, LivingEntity var2, int var3, float var4) {
+   /**
+    * "ДНК" — двойная спираль из светящихся точек, обвивающая цель, с перекладинами
+    * между нитями. Нити идут в основном и втором цвете, спираль медленно крутится.
+    */
+   private static void m_7970(AimAssistEvent3 var0, Vec3 var1, LivingEntity var2, int var3, int var4, float var5, long var6) {
       var1 = var1.subtract(f_11537.gameRenderer.mainCamera().position());
-      float var5 = m_7937(var4);
-      float var6 = var2.getBbHeight();
-      float var7 = Mth.lerp(var5, f_27541, 1.0F);
-      float var8 = Math.max(f_27542, var2.getBbWidth() * f_27543 + f_27544) * var7;
-      double var9 = f_26545 * f_27545 + var2.getId() * f_27546;
-      double var11 = Math.toRadians(f_27547);
-      Vec3 var13 = new Vec3(Math.sin(var11) * Math.cos(var9), Math.cos(var11), Math.sin(var11) * Math.sin(var9));
-      Vec3[] var14 = m_7860(var13);
-      Vec3 var15 = var1.add(0.0, var6 * f_27548, 0.0);
-      Matrix4f var16 = var0.m_5006().last().pose();
-      BufferBuilder var17 = m_7952();
-      m_7955(var17, var16, var15, var14[0], var14[1], var8 * f_27549, m_7887(var3, var5 * f_27550));
-      m_7955(var17, var16, var15, var14[0], var14[1], var8 * f_27551, m_7887(m_7817(var3, f_27552), var5 * f_27553));
-      m_7825(var17, f_26531);
-      BufferBuilder var18 = m_7952();
-      double var19 = f_26545 * f_27554;
-
-      for (int var21 = 0; var21 < 13; var21++) {
-         float var22 = 1.0F - var21 / f_27555;
-         double var23 = var19 - var21 * f_27556;
-         Vec3 var25 = var15.add(var14[0].scale(Math.cos(var23) * var8)).add(var14[1].scale(Math.sin(var23) * var8));
-         float var26 = var5 * var22 * var22 * f_27557;
-         float var27 = f_27558 + var22 * f_27559;
-         m_7893(var18, var16, var25.x, var25.y, var25.z, var27, m_7887(m_7817(var3, f_27560), var26));
+      float var8 = m_7937(var5);
+      if (var8 <= 0.004F) {
+         return;
       }
 
-      m_7942(var18, f_26515, true);
+      float var9 = var2.getBbHeight() * 1.06F;
+      float var10 = Math.max(0.34F, var2.getBbWidth() * 0.6F) * (0.55F + 0.45F * var8);
+      double var11 = (var6 % 360000L) / 1000.0 * 2.1 + var2.getId() * 0.73;
+      Matrix4f var13 = var0.m_5006().last().pose();
+      BufferBuilder var14 = m_7952();
+
+      for (int var15 = 0; var15 < 30; var15++) {
+         float var16 = var15 / 29.0F;
+         double var17 = var11 + var16 * Math.PI * 3.4;
+         double var19 = var1.y + var16 * var9;
+         double var21 = var10 * (0.68 + 0.32 * Math.sin(var16 * Math.PI));
+         double var23 = Math.cos(var17) * var21;
+         double var25 = Math.sin(var17) * var21;
+         float var27 = 0.55F + 0.45F * (float)Math.sin(var16 * 6.1 - var11 * 1.7);
+         float var28 = (0.075F + 0.045F * var27) * (0.45F + 0.55F * var8);
+         double var29 = var1.x + var23;
+         double var31 = var1.z + var25;
+         double var33 = var1.x - var23;
+         double var35 = var1.z - var25;
+         m_7893(var14, var13, var29, var19, var31, var28 * 2.1F, m_7887(m_7817(var3, 0.4F), var8 * 0.2F * var27));
+         m_7893(var14, var13, var29, var19, var31, var28, m_7887(var3, var8 * 0.95F));
+         m_7893(var14, var13, var33, var19, var35, var28 * 2.1F, m_7887(m_7817(var4, 0.4F), var8 * 0.2F * var27));
+         m_7893(var14, var13, var33, var19, var35, var28, m_7887(var4, var8 * 0.95F));
+         if (var15 % 5 == 2) {
+            for (int var37 = 1; var37 < 5; var37++) {
+               float var38 = var37 / 5.0F;
+               double var39 = var29 + (var33 - var29) * var38;
+               double var41 = var31 + (var35 - var31) * var38;
+               int var43 = AmbienceUtils.m_2312(var3, var4, var38);
+               m_7893(var14, var13, var39, var19, var41, var28 * 0.6F, m_7887(var43, var8 * 0.5F * var27));
+            }
+         }
+      }
+
+      m_7942(var14, f_26515, true);
    }
 
    private static int m_7918(int var0) {
@@ -4683,7 +4650,7 @@ public final class ShaderComponent7 implements MinecraftContext {
    private static void m_7923(BufferBuilder var0, RenderPipeline var1) {
       MeshData var2 = var0.build();
       if (var2 != null) {
-         GpuBuffer var3 = null;
+         VisualUpload var3 = null;
 
          try {
             DrawState var4 = var2.drawState();
@@ -4691,11 +4658,10 @@ public final class ShaderComponent7 implements MinecraftContext {
             AutoStorageIndexBuffer var6 = RenderSystem.getSequentialBuffer(var4.primitiveTopology());
             GpuBuffer var7 = var6.getBuffer(var5);
             IndexType var8 = var6.type();
-            var3 = RenderSystem.getDevice().createBuffer(() -> f_27886, 32, var2.vertexBuffer());
-            RenderTarget var9 = f_11537.gameRenderer.mainRenderTarget();
+            var3 = VisualUpload.upload(() -> f_27886, 32, var2.vertexBuffer());
             CommandEncoder var10 = RenderSystem.getDevice().createCommandEncoder();
             RenderPass var11 = var10.createRenderPass(
-               () -> f_27885, var9.getColorTextureView(), Optional.empty(), var9.getDepthTextureView(), OptionalDouble.empty()
+               () -> f_27885, SkadiSurface.colorView(), Optional.empty(), SkadiSurface.depthView(), OptionalDouble.empty()
             );
 
             try {
@@ -4811,7 +4777,7 @@ public final class ShaderComponent7 implements MinecraftContext {
    private static void m_7929(BufferBuilder var0, RenderPipeline var1, RenderTarget var2, boolean var3) {
       MeshData var4 = var0.build();
       if (var4 != null) {
-         GpuBuffer var5 = null;
+         VisualUpload var5 = null;
 
          try {
             DrawState var6 = var4.drawState();
@@ -4819,13 +4785,13 @@ public final class ShaderComponent7 implements MinecraftContext {
             AutoStorageIndexBuffer var8 = RenderSystem.getSequentialBuffer(var6.primitiveTopology());
             GpuBuffer var9 = var8.getBuffer(var7);
             IndexType var10 = var8.type();
-            var5 = RenderSystem.getDevice().createBuffer(() -> f_27879, 32, var4.vertexBuffer());
+            var5 = VisualUpload.upload(() -> f_27879, 32, var4.vertexBuffer());
             CommandEncoder var11 = RenderSystem.getDevice().createCommandEncoder();
             RenderPass var12 = var11.createRenderPass(
                () -> f_27878,
-               var2.getColorTextureView(),
+               var2 == null ? SkadiSurface.colorView() : var2.getColorTextureView(),
                var3 ? Optional.of(new Vector4f(0.0F)) : Optional.empty(),
-               var2.getDepthTextureView(),
+               var2 == null ? SkadiSurface.depthView() : var2.getDepthTextureView(),
                OptionalDouble.empty()
             );
 
@@ -5283,8 +5249,7 @@ public final class ShaderComponent7 implements MinecraftContext {
       int var34 = f_26596 ? AmbienceUtils.m_2302(var33, f_26915, var7) : var33;
       float var35 = var6 ? 1.0F : 1.0F - m_7832(Mth.clamp((var15 - f_26916) / f_26917, 0.0F, 1.0F));
       int var36 = m_7887(var34, var35);
-      RenderTarget var37 = f_11537.gameRenderer.mainRenderTarget();
-      m_7963(var37.width, var37.height);
+      m_7963(SkadiSurface.width(), SkadiSurface.height());
       BufferBuilder var38 = m_7952();
       m_7818(var38, var8, var30, var9, var26, var28, var20, var22, var24, var31, var15, var36);
       m_7929(var38, f_26533, f_26627, true);

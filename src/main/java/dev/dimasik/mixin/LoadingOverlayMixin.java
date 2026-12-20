@@ -139,9 +139,9 @@ public abstract class LoadingOverlayMixin {
 
    @Unique
    private static void dimasik$drawBackground(GuiGraphicsExtractor var0, int var1, int var2, long var3, float var5) {
-      if (Screen_1.isStarStyle()) {
-         // style 3: the star shader itself is drawn on top by GuiRenderer4, here only a dark base
-         var0.fill(0, 0, var1, var2, dimasik$opacity(0xFF0A0A0E, var5));
+      if (Screen_1.isStarStyle() || Screen_1.isAsciiStyle()) {
+         // style 3/4: the full background is drawn on top by GuiRenderer4, here only a dark base
+         var0.fill(0, 0, var1, var2, dimasik$opacity(0xFF05070A, var5));
          return;
       }
       float var6 = (float)var1 / Math.max(var2, 1);

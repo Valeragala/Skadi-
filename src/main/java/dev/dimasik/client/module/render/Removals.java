@@ -11,9 +11,11 @@ import dev.dimasik.client.system.world.LivingEntityMixinEvent3;
 public class Removals extends Module {
    private static volatile boolean f_2450;
    private static volatile boolean f_2451;
+   /** One bit per removable element; updated every tick and read from chunk builder threads. */
+   private static volatile int removed;
+   private static final LivingEntityMixinEvent3.QfQnMomAbf3hjvZP[] TYPES = LivingEntityMixinEvent3.QfQnMomAbf3hjvZP.values();
    private final ItemListSetting f_2452;
    private boolean f_2453;
-   private final AhEvent2<LivingEntityMixinEvent3> f_2454;
    private final AhEvent2<AhEvent3> f_2455;
    private static final String f_2456 = "Removals";
    private static final String f_2457 = "Убирает выбранные визуальные элементы";
@@ -92,7 +94,6 @@ public class Removals extends Module {
          new ModuleEntry(f_2479, true),
          new ModuleEntry(f_2480, true)
       );
-      this.f_2454 = this::m_1468;
       this.f_2455 = this::m_1467;
       this.m_795(this.f_2452);
    }
@@ -117,6 +118,7 @@ public class Removals extends Module {
    public void m_732() {
       f_2450 = false;
       f_2451 = false;
+      removed = 0;
       this.m_1469();
       super.m_732();
    }
@@ -124,6 +126,18 @@ public class Removals extends Module {
    private void m_1466() {
       f_2450 = this.f_2452.m_7145(f_2503);
       f_2451 = this.f_2452.m_7145(f_2504);
+      int mask = 0;
+      for (LivingEntityMixinEvent3.QfQnMomAbf3hjvZP type : TYPES) {
+         if (this.m_1468(type)) {
+            mask |= 1 << type.ordinal();
+         }
+      }
+
+      removed = mask;
+   }
+
+   public static boolean removes(LivingEntityMixinEvent3.QfQnMomAbf3hjvZP type) {
+      return (removed & 1 << type.ordinal()) != 0;
    }
 
    private void m_1467(AhEvent3 var1) {
@@ -135,8 +149,8 @@ public class Removals extends Module {
       }
    }
 
-   private void m_1468(LivingEntityMixinEvent3 var1) {
-      boolean var2 = switch (var1.m_9502()) {
+   private boolean m_1468(LivingEntityMixinEvent3.QfQnMomAbf3hjvZP var1) {
+      return switch (var1) {
          case FIRE -> this.f_2452.m_7145(f_2481);
          case BOSSBAR -> this.f_2452.m_7145(f_2482);
          case SCOREBOARD -> this.f_2452.m_7145(f_2483);
@@ -158,9 +172,6 @@ public class Removals extends Module {
          case DYNAMIC_FOV -> this.f_2452.m_7145(f_2499);
          case POWDER_SNOW -> this.f_2452.m_7145(f_2500);
       };
-      if (var2) {
-         var1.m_1582(true);
-      }
    }
 
    private void m_1469() {

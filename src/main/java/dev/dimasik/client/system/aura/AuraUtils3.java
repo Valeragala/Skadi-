@@ -51,7 +51,9 @@ public final class AuraUtils3 implements MinecraftContext {
 
       boolean var9 = var4 && var0.isFallFlying() && var8.m_5078().m_7568(f_10213) && AuraUtils.m_1306(var0) > var8.m_5076().m_8768().floatValue()
          ? Math.sqrt(f_11537.player.distanceToSqr(var8.m_5099(var0, var0.position().add(0.0, var0.getBbHeight() / 2.0F, 0.0)))) <= var5
-         : f_11537.player.distanceTo(var0) <= var5;
+         : var8.usesVanillaFlight() && var8.isResolverEngaged(var0)
+            ? var8.inReach(var0, f_11537.player.getEyePosition(), var5)
+            : f_11537.player.distanceTo(var0) <= var5;
       boolean var10 = attackDelayReady(var7);
       boolean var11 = var9;
       boolean var12 = slowFallingCritical || f_11537.player.getAttackStrengthScale(f_10214) > f_10215;

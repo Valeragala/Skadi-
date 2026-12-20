@@ -1,5 +1,6 @@
 package dev.dimasik.client.module.render;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
@@ -222,12 +223,12 @@ public final class HitWave extends Module {
                   }
 
                   ByteBuffer var22 = var12.get();
-                  GpuBuffer var24 = RenderSystem.getDevice().createBuffer(() -> f_30191, 128, var22);
+                  VisualUpload var24 = VisualUpload.upload(() -> f_30191, 128, var22);
 
                   try {
-                     this.m_8407(var3, var24);
+                     this.m_8407(var3, var24.buffer());
                      ShaderSession2.m_8389(this.f_30119, var2, var8, this.f_30113.m_8768(), f_30173 + this.f_30112.m_8768() * f_30174, 1.0F);
-                     this.m_8404(var2, var3, var24);
+                     this.m_8404(var2, var3, var24.buffer());
                   } catch (Throwable var19) {
                      if (var24 != null) {
                         try {

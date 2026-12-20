@@ -184,7 +184,7 @@ public class PotionsHudElement extends HudElement implements HudRenderOption {
    private List<PotionsHudElement.AXT7gw5ERz9kewZA> m_9201() {
       ArrayList var1 = new ArrayList();
 
-      for (MobEffectInstance var3 : f_11537.player.getActiveEffects()) {
+      for (MobEffectInstance var3 : BotHud.player().getActiveEffects()) {
          var1.add(new PotionsHudElement.AXT7gw5ERz9kewZA(var3, var3.getAmplifier()));
       }
 
@@ -257,8 +257,13 @@ public class PotionsHudElement extends HudElement implements HudRenderOption {
    }
 
    private void m_9204(float var1, float var2, float var3, float var4) {
+      if (HudAppearance.drawShader(var1, var2, var3, var4, f_33104, 1.0F)) return;
       if (this.usesPrism()) {
          HudAppearance.drawPanel(var1, var2, var3, var4, f_33104, false);
+         return;
+      }
+      if (this.usesVolt()) {
+         HudAppearance.drawVolt(var1, var2, var3, var4, 0.0F, 1.0F);
          return;
       }
       if (DimasikClient.m_9057().m_9049().m_2801().m_3433().f_18172.m_8768()) {
@@ -334,6 +339,8 @@ public class PotionsHudElement extends HudElement implements HudRenderOption {
          this.m_4007(0.0F);
       } else if (this.usesAmber()) {
          this.renderAmberPotions();
+      } else if (this.usesNebula()) {
+         this.renderNebulaPotions();
       } else if (this.f_33018.m_7568(f_33033)) {
          this.m_9208(var1);
       } else {
@@ -371,7 +378,7 @@ public class PotionsHudElement extends HudElement implements HudRenderOption {
             try {
                this.drawPanel(var4, var5, this.f_33008.m_9288(), this.f_33009.m_9288(), f_33044, true);
                float var32 = Math.clamp((this.f_33009.m_9288() - f_33045) / f_33046, 0.0F, 1.0F);
-               if (var32 > f_33047) {
+               if (!this.usesVolt() && var32 > f_33047) {
                   int var33 = AmbienceUtils.m_2306(
                      AmbienceUtils.m_2312(
                         this.hudColor(ThemeColorRole.MAIN),
@@ -540,6 +547,77 @@ public class PotionsHudElement extends HudElement implements HudRenderOption {
          ArrowsUtils2.m_5193(font);
          this.m_4005();
       }
+   }
+
+   private void renderNebulaPotions() {
+      List<PotionsHudElement.AXT7gw5ERz9kewZA> effects = this.m_9201();
+      boolean chat = f_11537.gui.screen() instanceof ChatScreen;
+      if (effects.isEmpty() && chat) {
+         this.m_9202();
+         effects = new ArrayList<>(this.f_33015);
+      }
+      this.f_33010.m_9283(chat || !effects.isEmpty() ? 1.0F : 0.0F);
+      if (effects.isEmpty() && this.f_33010.m_9288() <= f_33034) {
+         this.m_4012(0.0F);
+         this.m_4007(0.0F);
+         return;
+      }
+      this.f_33014.keySet().retainAll(effects);
+      ScreenComponent5 font = ArmorDurabilityUtils.m_9588();
+      ScreenComponent5 icons = ArmorDurabilityUtils.m_9591();
+      float row = 24.0F;
+      int count = effects.size();
+      float width = 150.0F;
+      for (PotionsHudElement.AXT7gw5ERz9kewZA effect : effects) {
+         this.f_33014.merge(effect, effect.m_9198().getDuration(), Math::max);
+         width = Math.max(width, 30.0F + AimbotComponent5.m_4847(font, amberEffectName(effect), 13) + 14.0F
+            + NebulaHud.capsuleWidth(font, this.nebulaTime(effect.m_9198()), 10) + 8.0F);
+      }
+      float height = NebulaHud.listHeight(count, row);
+      float x = this.m_3998();
+      float y = this.m_3993();
+      this.m_4012(width);
+      this.m_4007(height);
+      AimbotComponent5.m_4864(255.0F * this.f_33010.m_9288());
+      this.m_4013();
+      ArrowsUtils2.m_5201(font, icons);
+      try {
+         NebulaHud.header(x, y, width, f_33056, f_33059, Integer.toString(count));
+         if (count > 0) {
+            NebulaHud.body(x, NebulaHud.bodyTop(y), width, height - NebulaHud.HEADER - NebulaHud.GAP);
+            for (int i = 0; i < count; i++) {
+               PotionsHudElement.AXT7gw5ERz9kewZA effect = effects.get(i);
+               MobEffectInstance instance = effect.m_9198();
+               float top = NebulaHud.rowTop(y, i, row);
+               float center = top + 9.0F;
+               String id = instance.getDescriptionId().replace(f_33073, "").replace(f_33074, "");
+               Identifier icon = Identifier.fromNamespaceAndPath(f_33075, "textures/mob_effect/" + id + ".png");
+               ArrowsUtils2.m_5189(x + 8.0F, center - 7.0F, 14.0F, 14.0F, new Vector4f(), new Vector4i(-1), icon);
+               boolean ending = !instance.isInfiniteDuration() && instance.getDuration() < 200;
+               ArrowsUtils2.m_5186(font, effect.m_9196(), x + 28.0F, NebulaHud.textY(center, 13), 13, HudAppearance.NEBULA_TEXT);
+               if (effect.m_9197() > 0) {
+                  float levelX = x + 31.0F + AimbotComponent5.m_4847(font, effect.m_9196(), 13);
+                  ArrowsUtils2.m_5186(font, Integer.toString(effect.m_9197() + 1), levelX, NebulaHud.textY(center, 11) + 0.5F, 11,
+                     NebulaHud.rowTone(i, count));
+               }
+               NebulaHud.capsule(font, this.nebulaTime(instance), x + width - 7.0F, center, 10,
+                  ending ? HudAppearance.NEBULA_WARN : HudAppearance.NEBULA_TEXT, NebulaHud.CAPSULE);
+               float total = Math.max(1, this.f_33014.getOrDefault(effect, instance.getDuration()));
+               float progress = instance.isInfiniteDuration() ? 1.0F : Math.clamp(instance.getDuration() / total, 0.0F, 1.0F);
+               int effectColor = ((MobEffect) instance.getEffect().value()).getColor() | 0xFF000000;
+               HudAppearance.drawNebulaBar(x + 28.0F, top + row - 4.0F, width - 35.0F, 2.0F, progress,
+                  ending ? HudAppearance.NEBULA_WARN : effectColor, ending ? HudAppearance.NEBULA_WARN : HudAppearance.nebulaPrimary());
+            }
+         }
+      } finally {
+         ArrowsUtils2.m_5193(font, icons);
+         AimbotComponent5.m_4844();
+         this.m_4005();
+      }
+   }
+
+   private String nebulaTime(MobEffectInstance instance) {
+      return instance.isInfiniteDuration() ? "\u221e" : this.m_9203(instance.getDuration());
    }
 
    private static String amberEffectName(PotionsHudElement.AXT7gw5ERz9kewZA effect) {

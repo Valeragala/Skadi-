@@ -39,7 +39,7 @@ public class ConfigComponent extends ConfigStorage {
 
    public static void m_1867(JsonObject var0) {
       for (HudElement var2 : DimasikClient.m_9057().m_9049().m_2808()) {
-         if (var2.isDraggable() && var0.has(var2.m_4006())) {
+         if (var2.persistsPosition() && var0.has(var2.m_4006())) {
             if (var0.get(var2.m_4006()).isJsonObject()) {
                JsonObject var3 = var0.getAsJsonObject(var2.m_4006());
                if (var3.has(f_4299)) {
@@ -68,10 +68,11 @@ public class ConfigComponent extends ConfigStorage {
       JsonObject var0 = new JsonObject();
 
       for (HudElement var2 : DimasikClient.m_9057().m_9049().m_2808()) {
-         if (var2.isDraggable() && !var2.m_4006().equals(f_4295) && !(var2 instanceof ScoreboardHudElement var3 && !var3.m_5280())) {
+         if (var2.persistsPosition() && var2.hasPersistedPosition() && !var2.m_4006().equals(f_4295)
+            && !(var2 instanceof ScoreboardHudElement var3 && !var3.m_5280())) {
             JsonObject var5 = new JsonObject();
-            var5.addProperty(f_4296, var2.m_3998());
-            var5.addProperty(f_4297, var2.m_3999());
+            var5.addProperty(f_4296, var2.persistedX());
+            var5.addProperty(f_4297, var2.persistedY());
             if (var2 instanceof ScoreboardHudElement var6) {
                var5.addProperty(f_4298, var6.m_5270());
             }

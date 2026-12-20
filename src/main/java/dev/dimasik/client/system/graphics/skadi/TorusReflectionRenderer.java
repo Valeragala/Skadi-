@@ -2,6 +2,7 @@ package dev.dimasik.client.system.graphics.skadi;
 
 import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.PrimitiveTopology;
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.buffers.Std140Builder;
@@ -57,19 +58,18 @@ public final class TorusReflectionRenderer {
     }
 
     public boolean begin(boolean useDepth, GpuBufferSlice proj, double camX, double camY, double camZ, float freq, float opacity) {
-        var target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-        if (target == null || target.getColorTexture() == null || target.width <= 0 || target.height <= 0) return false;
-        var source = target.getColorTexture();
+        var source = SkadiSurface.colorTexture();
+        if (source == null || SkadiSurface.width() <= 0 || SkadiSurface.height() <= 0) return false;
         var device = RenderSystem.getDevice();
-        if (sceneCopy == null || sceneCopy.getWidth(0) != target.width || sceneCopy.getHeight(0) != target.height
+        if (sceneCopy == null || sceneCopy.getWidth(0) != SkadiSurface.width() || sceneCopy.getHeight(0) != SkadiSurface.height()
                 || sceneCopy.getFormat() != source.getFormat()) {
             release();
             sceneCopy = device.createTexture(() -> "TargetESP torus scene",
                     GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
-                    source.getFormat(), target.width, target.height, 1, 1);
+                    source.getFormat(), SkadiSurface.width(), SkadiSurface.height(), 1, 1);
             sceneView = device.createTextureView(sceneCopy);
         }
-        device.createCommandEncoder().copyTextureToTexture(source, sceneCopy, 0, 0, 0, 0, 0, target.width, target.height);
+        device.createCommandEncoder().copyTextureToTexture(source, sceneCopy, 0, 0, 0, 0, 0, SkadiSurface.width(), SkadiSurface.height());
         this.projection = proj;
         this.depth = useDepth;
         this.camX = (float) camX;
@@ -84,22 +84,21 @@ public final class TorusReflectionRenderer {
         if (!active || innerRad <= 0.0001F || outerRad <= 0.0001F) return;
         buildGeometry(outerRad, innerRad);
         var device = RenderSystem.getDevice();
-        var target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
         ByteBuffer vertexData = MemoryUtil.memAlloc(geometry.length * Float.BYTES);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             vertexData.asFloatBuffer().put(geometry);
             var uniformData = Std140Builder.onStack(stack, 96).putMat4f(modelView)
                     .putVec4(camX, camY, camZ, frequency).putVec4(opacity, 0, 0, 0).get();
-            try (GpuBuffer vertices = device.createBuffer(() -> "TargetESP torus vertices", GpuBuffer.USAGE_VERTEX, vertexData);
-                 GpuBuffer uniforms = device.createBuffer(() -> "TargetESP torus uniforms", GpuBuffer.USAGE_UNIFORM, uniformData)) {
+            try (VisualUpload vertices = VisualUpload.upload(() -> "TargetESP torus vertices", GpuBuffer.USAGE_VERTEX, vertexData);
+                 VisualUpload uniforms = VisualUpload.upload(() -> "TargetESP torus uniforms", GpuBuffer.USAGE_UNIFORM, uniformData)) {
                 var encoder = device.createCommandEncoder();
-                try (var pass = target.getDepthTextureView() == null
-                        ? encoder.createRenderPass(() -> "TargetESP torus", target.getColorTextureView(), Optional.empty())
-                        : encoder.createRenderPass(() -> "TargetESP torus", target.getColorTextureView(), Optional.empty(),
-                                target.getDepthTextureView(), OptionalDouble.empty())) {
+                try (var pass = SkadiSurface.depthView() == null
+                        ? encoder.createRenderPass(() -> "TargetESP torus", SkadiSurface.colorView(), Optional.empty())
+                        : encoder.createRenderPass(() -> "TargetESP torus", SkadiSurface.colorView(), Optional.empty(),
+                                SkadiSurface.depthView(), OptionalDouble.empty())) {
                     pass.setPipeline(depth ? DEPTH : NO_DEPTH);
                     pass.setUniform("Projection", projection);
-                    pass.setUniform("TorusUniforms", uniforms);
+                    pass.setUniform("TorusUniforms", uniforms.buffer());
                     pass.bindTexture("Tex0", sceneView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
                     pass.setVertexBuffer(0, vertices.slice());
                     pass.draw(VERTS, 1, 0, 0);

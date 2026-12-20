@@ -5,7 +5,6 @@ import dev.dimasik.client.system.rotation.RotationStrategy;
 import dev.dimasik.client.system.rotation.FuntimeRotation;
 import dev.dimasik.client.system.rotation.HvhRotation;
 import dev.dimasik.client.system.rotation.SlothRotation;
-import dev.dimasik.client.system.rotation.LegitRotation;
 import dev.dimasik.client.system.rotation.BmwRotation;
 import dev.dimasik.client.system.rotation.ElytraRotation;
 import dev.dimasik.client.system.rotation.SmoothSnapRotation;
@@ -28,7 +27,6 @@ public class RotationRegistry extends ArrayList<RotationStrategy> {
 
    private final FtTestRotation ftTestRotation = new FtTestRotation();
    private final FtNewRotation ftNewRotation = new FtNewRotation();
-   private final LegitRotation legitRotation = new LegitRotation(null);
    private final ElytraRotation elytraRotation = new ElytraRotation(null);
    private final BmwRotation bmwRotation = new BmwRotation(null);
    private final HvhRotation hvhRotation = new HvhRotation(null);
@@ -43,6 +41,8 @@ public class RotationRegistry extends ArrayList<RotationStrategy> {
    private final SpookyTestRotation spookyTestRotation = new SpookyTestRotation(null);
    private final Sp2Rotation sp2Rotation = new Sp2Rotation();
    public Sp2Rotation getSp2Rotation() { return sp2Rotation; }
+   private final SpookyTimeRotation spookyTimeRotation = new SpookyTimeRotation();
+   public SpookyTimeRotation getSpookyTimeRotation() { return spookyTimeRotation; }
    private RotationStrategy activeRotation = null;
    private RotationStrategy pendingRotation = null;
    private int priority = 0;
@@ -158,11 +158,6 @@ public class RotationRegistry extends ArrayList<RotationStrategy> {
       return this.slothRotation;
    }
 
-   @Generated
-   public LegitRotation getLegitRotation() {
-      return this.legitRotation;
-   }
-
    public boolean clearCompletedRotation(RotationStrategy var1) {
       if (!this.isCompletedRotation(var1)) {
          return false;
@@ -191,7 +186,6 @@ public class RotationRegistry extends ArrayList<RotationStrategy> {
       this.add(this.bmwRotation);
       this.add(this.funtimeRotation);
       this.add(this.funtimeSnapRotation);
-      this.add(this.legitRotation);
       this.add(this.hvhRotation);
       this.add(this.elytraRotation);
       this.add(this.neuroRotation);
@@ -203,6 +197,7 @@ public class RotationRegistry extends ArrayList<RotationStrategy> {
       this.add(this.spookyAnkaRotation);
       this.add(this.spookyTestRotation);
       this.add(this.sp2Rotation);
+      this.add(this.spookyTimeRotation);
       this.add(this.ftTestRotation);
       this.add(this.ftNewRotation);
       this.add(this.holyWorldRotation);

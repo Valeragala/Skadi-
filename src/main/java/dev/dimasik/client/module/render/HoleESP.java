@@ -1,5 +1,6 @@
 package dev.dimasik.client.module.render;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.IndexType;
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
@@ -312,7 +313,7 @@ public final class HoleESP extends Module {
    private void m_9032(BufferBuilder var1) {
       MeshData var2 = var1.build();
       if (var2 != null) {
-         GpuBuffer var3 = null;
+         VisualUpload var3 = null;
 
          try {
             DrawState var4 = var2.drawState();
@@ -321,7 +322,7 @@ public final class HoleESP extends Module {
                AutoStorageIndexBuffer var6 = RenderSystem.getSequentialBuffer(var4.primitiveTopology());
                GpuBuffer var7 = var6.getBuffer(var5);
                IndexType var8 = var6.type();
-               var3 = RenderSystem.getDevice().createBuffer(() -> f_32382, 32, var2.vertexBuffer());
+               var3 = VisualUpload.upload(() -> f_32382, 32, var2.vertexBuffer());
                CommandEncoder var9 = RenderSystem.getDevice().createCommandEncoder();
                RenderTarget var10 = f_11537.gameRenderer.mainRenderTarget();
                RenderPass var11 = var9.createRenderPass(

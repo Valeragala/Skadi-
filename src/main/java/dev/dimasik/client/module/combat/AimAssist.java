@@ -18,6 +18,7 @@ import dev.dimasik.client.system.combat.systemaim.FreeAim;
 import dev.dimasik.client.system.combat.systemaim.LegitAim;
 import dev.dimasik.client.system.combat.systemaim.RandomUtil;
 import dev.dimasik.client.system.combat.systemaim.RotationUtil;
+import dev.dimasik.client.system.rotation.RotationSensitivity;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -50,6 +51,23 @@ public class AimAssist extends Module {
    private final List<AimMode> list;
    private final boolean ftAura;
    private LivingEntity frameTarget;
+   private SliderSetting ftFreeLook;
+   private SliderSetting ftHardLock;
+   private SliderSetting ftMaxAim;
+   private Entity ftLockEntity;
+   private boolean ftFreeZone;
+   private boolean ftLocked;
+   private boolean ftTrackValid;
+   private double ftTrackYaw;
+   private double ftTrackPitch;
+   private double ftVelYaw;
+   private double ftVelPitch;
+   private double ftResidYaw;
+   private double ftResidPitch;
+   private boolean ftWasOnBox;
+   private double ftSpeedJitter = 1.0;
+   private double ftTrackJitter = 1.0;
+   private double ftPrefX = 0.5, ftPrefZ = 0.5;
    private MultiChoiceSetting rotation;
    private MultiChoiceSetting prioritet;
    private SliderSetting range;
@@ -115,6 +133,12 @@ public class AimAssist extends Module {
          mode.onStringListSetting(mode.getText(), rotation);
       }
       m_795(prioritet, range, fov, uderzhanieAfterUdara, onlyLasthit, navodkaCArbaletom, rangeArbaleta, targets, usloviya);
+      if (ftAura) {
+         ftFreeLook = new SliderSetting("FTlegit: Свободный обзор до (бл)", 1.0F, 0F, 3F).m_828(0.1F);
+         ftHardLock = new SliderSetting("FTlegit: Лок в хитбокс от (бл)", 3.0F, 1F, 6F).m_828(0.1F);
+         ftMaxAim = new SliderSetting("FTlegit: Аим до (бл)", 3.4F, 2F, 6F).m_828(0.1F);
+         m_795(ftFreeLook, ftHardLock, ftMaxAim);
+      }
       rangeArbaleta.m_822(navodkaCArbaletom::m_8768);
    }
 
@@ -222,6 +246,10 @@ public class AimAssist extends Module {
       this.entity2 = null;
       this.time2 = 0L;
       this.value237 = 0.0;
+      this.ftLockEntity = null;
+      this.ftFreeZone = false;
+      this.ftLocked = false;
+      this.ftResetMotion();
       this.map.clear();
       for (AimMode mode : list) mode.update2();
    }
@@ -738,6 +766,10 @@ public class AimAssist extends Module {
 
                            long i = System.currentTimeMillis();
                            aimmode.onDoubleLongEntity(d0, i, entityx);
+                           if (embedded && !flag) {
+                              this.ftFrame(entityx, aimmode, d0);
+                              return;
+                           }
                            if (flag) {
                               this.onDoubleEntity(d0, entityx);
                            } else {
@@ -802,6 +834,245 @@ public class AimAssist extends Module {
             }
          }
       }
+   }
+
+   // ---------------- FTlegit aim ----------------
+   // Works on the render-interpolated hitbox, so the crosshair moves smoothly at any FPS instead of
+   // stepping 20 times a second with the target's tick position.
+   //   farther than "Аим до"     : hands off.
+   //   up to "Свободный обзор"   : free 360; only finishes the aim when the crosshair is just off the hitbox.
+   //   between that and "Лок"    : the pull and target tracking grow with distance.
+   //   from "Лок"                : full pull, tracking, and the crosshair is held inside the hitbox.
+
+   /** Pull rate (1/s) and top speed (deg/s) right at the free-look border and at full lock, before the speed slider. */
+   private static final double FT_CLOSE_RATE = 6.0, FT_LOCK_RATE = 13.0;
+   private static final double FT_CLOSE_MAX_SPEED = 180.0, FT_LOCK_MAX_SPEED = 540.0;
+   /** At close range a look farther than this from the target is left alone. */
+   private static final double FT_CLOSE_ASSIST_CONE = 75.0;
+   /** Share of the target's own angular motion the camera follows at full lock. */
+   private static final double FT_TRACK = 0.85;
+   /** Tracking works only with the crosshair within this angle of the target's center. */
+   private static final double FT_TRACK_CONE = 35.0;
+   /** How fast the camera's turn speed catches up with the wanted one (1/s); keeps the start of a turn soft. */
+   private static final double FT_ACCEL = 24.0;
+   private static final double FT_LOCK_RELEASE_ANGLE = 45.0;
+   private static final double FT_DEFAULT_SPEED = 1.1;
+   /**
+    * How far ahead of the rendered position the aim works, in ticks. The rendered box trails the newest known
+    * position by up to a tick; half a tick ahead keeps the crosshair centred on the box Aura checks for the hit.
+    */
+   private static final double FT_LEAD_TICKS = 0.5;
+   /** Pull lands this far from the nearest hitbox point towards the per-acquisition preferred point. */
+   private static final double FT_PREF_BIAS = 0.3;
+
+   /** A fresh human-like flavour for each acquisition: speed, how closely the target is followed, where it lands. */
+   private void ftReroll() {
+      ThreadLocalRandom random = ThreadLocalRandom.current();
+      this.ftSpeedJitter = 0.88 + random.nextDouble() * 0.24;
+      this.ftTrackJitter = 0.92 + random.nextDouble() * 0.12;
+      this.ftPrefX = 0.35 + random.nextDouble() * 0.3;
+            this.ftPrefZ = 0.35 + random.nextDouble() * 0.3;
+   }
+
+   private void ftResetMotion() {
+      this.ftTrackValid = false;
+      this.ftVelYaw = 0.0;
+      this.ftVelPitch = 0.0;
+      this.ftResidYaw = 0.0;
+      this.ftResidPitch = 0.0;
+      this.ftWasOnBox = false;
+   }
+
+   private void ftFrame(Entity target, AimMode mode, double frames) {
+      Player player = this.player();
+      float pt = f_11537.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+      if (target != this.ftLockEntity) {
+         this.ftLockEntity = target;
+         this.ftFreeZone = false;
+         this.ftLocked = false;
+         this.ftResetMotion();
+         this.ftReroll();
+      }
+      Vec3 targetPos = target.getPosition(pt);
+      double dist = player.getPosition(pt).distanceTo(targetPos);
+      if (dist > (this.ftMaxAim != null ? this.ftMaxAim.m_8768() : 3.4)) {
+         // Knocked back out of range: hands off the camera entirely.
+         this.ftLocked = false;
+         this.ftResetMotion();
+         return;
+      }
+      // Lead the target by its last tick of motion (vertical damped: jumps are short and noisy).
+      Vec3 vel = target.position().subtract(target.xo, target.yo, target.zo);
+      vel = new Vec3(vel.x, vel.y * 0.5, vel.z);
+      if (vel.lengthSqr() > 0.64) vel = vel.normalize().scale(0.8);
+      Vec3 aimPos = targetPos.add(vel.scale(FT_LEAD_TICKS));
+      AABB real = target.getBoundingBox().move(aimPos.subtract(target.position()));
+      // Yaw only: everything is solved in the horizontal plane at the hitbox's mid height, with the view level.
+      // The player's own pitch is never touched.
+      Vec3 eyeFull = player.getEyePosition(pt);
+      Vec3 eye = new Vec3(eyeFull.x, real.getCenter().y, eyeFull.z);
+      double dt = Math.max(frames, 0.05) / 60.0;
+      boolean free = this.ftInFreeZone(dist);
+      double scale = free ? 0.0 : this.ftAimScale(dist);
+      double yaw = player.getYRot();
+      final double pitch = 0.0;
+
+      // 1. Follow the target's own motion (and ours around it), so a strafing target does not slide off the crosshair.
+      double[] centerRot = ftRotationTo(eye, real.getCenter(), yaw);
+      if (centerRot != null) {
+         // Only while actually aiming at the target: a camera turned away is not dragged along with it.
+         boolean aiming = Math.abs(centerRot[0] - yaw) <= FT_TRACK_CONE;
+         if (this.ftTrackValid && scale > 0.0 && aiming) {
+            double dYaw = Mth.wrapDegrees(centerRot[0] - this.ftTrackYaw);
+            if (Math.abs(dYaw) < 25.0) {
+               yaw += dYaw * Math.min(1.0, FT_TRACK * this.ftTrackJitter) * scale;
+            }
+         }
+         this.ftTrackYaw = centerRot[0];
+         this.ftTrackPitch = centerRot[1];
+         this.ftTrackValid = true;
+      }
+
+      // 2. Off the hitbox: pull onto the nearest point inside it, with a soft start and no overshoot.
+      double speed = Mth.clamp(mode.getDouble() / FT_DEFAULT_SPEED, 0.2, 3.0) * this.ftSpeedJitter;
+      double rate = Mth.lerp(scale, FT_CLOSE_RATE, FT_LOCK_RATE * speed);
+      double maxSpeed = Mth.lerp(scale, FT_CLOSE_MAX_SPEED, FT_LOCK_MAX_SPEED * speed);
+      double cone = scale >= 0.5 ? 180.0 : FT_CLOSE_ASSIST_CONE;
+      Vec3 dir = getVec3dByFloatFloat((float)yaw, (float)pitch);
+      double wantYaw = 0.0, remaining = 0.0;
+      boolean onBox = ftRayOnBox(eye, dir, ftShrink(real, 0.04, 0.12));
+      // Slipped off after being on it: the next catch lands a little differently, like a real re-aim.
+      if (!onBox && this.ftWasOnBox) this.ftReroll();
+      this.ftWasOnBox = onBox;
+      if (!onBox) {
+         AABB inner = ftShrink(real, 0.15, 0.3);
+         Vec3 preferred = new Vec3(
+            Mth.lerp(this.ftPrefX, inner.minX, inner.maxX),
+            eye.y,
+            Mth.lerp(this.ftPrefZ, inner.minZ, inner.maxZ));
+         double[] rot = ftRotationTo(eye, ftNearestPoint(eye, dir, inner).lerp(preferred, FT_PREF_BIAS), yaw);
+         if (rot != null) {
+            double dYaw = rot[0] - yaw;
+            double angle = Math.abs(dYaw);
+            if (angle > 0.05 && angle <= cone) {
+               wantYaw = Math.signum(dYaw) * Math.min(angle * rate, maxSpeed);
+               remaining = angle;
+            }
+         }
+      }
+      if (remaining <= 0.0) {
+         this.ftVelYaw = 0.0;
+      } else {
+         this.ftVelYaw += (wantYaw - this.ftVelYaw) * (1.0 - Math.exp(-dt * FT_ACCEL));
+         double stepYaw = this.ftVelYaw * dt;
+         // Never past the target point.
+         if (Math.abs(stepYaw) > remaining) stepYaw = Math.signum(stepYaw) * remaining;
+         yaw += stepYaw;
+      }
+
+      // 3. Full lock: once on the hitbox the crosshair cannot be dragged off it.
+      double[] locked = this.ftHardLock(eye, real, yaw, pitch, dist, frames);
+      if (locked != null) yaw = locked[0];
+      this.ftApplyQuantized(player, yaw - player.getYRot(), 0.0);
+   }
+
+   /**
+    * Applies the turn in whole steps of the player's own mouse sensitivity, as real mouse input would. What does
+    * not fit a step carries over to the next frame, so slow motions are not lost.
+    */
+   private void ftApplyQuantized(Player player, double dYaw, double dPitch) {
+      if (!Double.isFinite(dYaw) || !Double.isFinite(dPitch)) return;
+      dYaw += this.ftResidYaw;
+      dPitch += this.ftResidPitch;
+      float qYaw = RotationSensitivity.quantizeDelta((float)dYaw);
+      float qPitch = RotationSensitivity.quantizeDelta((float)dPitch);
+      this.ftResidYaw = dYaw - qYaw;
+      this.ftResidPitch = dPitch - qPitch;
+      if (qYaw != 0.0F) player.setYRot(player.getYRot() + qYaw);
+      if (qPitch != 0.0F) player.setXRot(Mth.clamp(player.getXRot() + qPitch, -90.0F, 90.0F));
+   }
+
+   private boolean ftInFreeZone(double dist) {
+      double free = this.ftFreeLook != null ? this.ftFreeLook.m_8768() : 1.0;
+      // Small hysteresis so the aim does not flicker on and off at the border.
+      this.ftFreeZone = free > 0.0 && dist <= (this.ftFreeZone ? free + 0.3 : free);
+      if (this.ftFreeZone) this.ftLocked = false;
+      return this.ftFreeZone;
+   }
+
+   /** 0 right at the free-look border, 1 from the hard-lock distance on. */
+   private double ftAimScale(double dist) {
+      double free = this.ftFreeLook != null ? this.ftFreeLook.m_8768() : 1.0;
+      double lock = this.ftHardLock != null ? this.ftHardLock.m_8768() : 3.0;
+      if (lock <= free) return 1.0;
+      double t = Mth.clamp((dist - free) / (lock - free), 0.0, 1.0);
+      return t * t * (3.0 - 2.0 * t);
+   }
+
+   private static AABB ftShrink(AABB real, double max, double fraction) {
+      double smallest = Math.min(real.getXsize(), Math.min(real.getYsize(), real.getZsize()));
+      return real.deflate(Math.min(max, smallest * fraction));
+   }
+
+   private static boolean ftRayOnBox(Vec3 eye, Vec3 dir, AABB box) {
+      return box.contains(eye) || box.clip(eye, eye.add(dir.scale(eye.distanceTo(box.getCenter()) + 4.0))).isPresent();
+   }
+
+   /** Yaw (continuous with {@code yaw}) and pitch looking at {@code point}; null when the point is at the eye. */
+   private static double[] ftRotationTo(Vec3 eye, Vec3 point, double yaw) {
+      Vec3 delta = point.subtract(eye);
+      double length = delta.length();
+      if (length < 0.001) return null;
+      double horizontal = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
+      double targetYaw = horizontal < 0.001 ? yaw : Math.toDegrees(Math.atan2(-delta.x, delta.z));
+      double targetPitch = -Math.toDegrees(Math.asin(Mth.clamp(delta.y / length, -1.0, 1.0)));
+      return new double[]{yaw + Mth.wrapDegrees(targetYaw - yaw), Mth.clamp(targetPitch, -90.0, 90.0)};
+   }
+
+   /** The point of {@code box} nearest to where the crosshair looks. */
+   private static Vec3 ftNearestPoint(Vec3 eye, Vec3 dir, AABB box) {
+      Vec3 probe = eye.add(dir.scale(Math.max(0.2, eye.distanceTo(box.getCenter()))));
+      return new Vec3(
+         Mth.clamp(probe.x, box.minX, box.maxX),
+         Mth.clamp(probe.y, box.minY, box.maxY),
+         Mth.clamp(probe.z, box.minZ, box.maxZ));
+   }
+
+   /** Rotation onto the point of {@code box} nearest to where the crosshair looks. */
+   private static double[] ftRotationOntoBox(Vec3 eye, Vec3 dir, AABB box, double yaw) {
+      return ftRotationTo(eye, ftNearestPoint(eye, dir, box), yaw);
+   }
+
+   /**
+    * From the lock distance on, once the crosshair is on the hitbox it is held there. The pull back is fast but
+    * spread over frames, so a strafing target does not make the camera jump. Null when nothing changes.
+    */
+   private double[] ftHardLock(Vec3 eye, AABB real, double yaw, double pitch, double dist, double frames) {
+      double lock = this.ftHardLock != null ? this.ftHardLock.m_8768() : 3.0;
+      if (dist < lock - (this.ftLocked ? 0.25 : 0.0)) {
+         // Leaving the lock zone drops the lock, so coming back never snaps from wherever the camera is now.
+         this.ftLocked = false;
+         return null;
+      }
+      AABB box = ftShrink(real, 0.06, 0.25);
+      Vec3 dir = getVec3dByFloatFloat((float)yaw, (float)pitch);
+      if (ftRayOnBox(eye, dir, box)) {
+         this.ftLocked = true;
+         return null;
+      }
+      // Not caught yet: the pull brings the crosshair in first.
+      if (!this.ftLocked) return null;
+      double[] rot = ftRotationOntoBox(eye, dir, box, yaw);
+      if (rot == null) return null;
+      double dYaw = rot[0] - yaw;
+      double dPitch = 0.0;
+      if (Math.abs(dYaw) > FT_LOCK_RELEASE_ANGLE) {
+         // A jump this large is a teleport, a respawned target or a hard flick, not the mouse slipping off.
+         this.ftLocked = false;
+         return null;
+      }
+      double k = 1.0 - Math.pow(0.45, frames);
+      return new double[]{yaw + dYaw * k, pitch + dPitch * k};
    }
 
    @Override

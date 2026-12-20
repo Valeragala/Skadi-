@@ -1,5 +1,7 @@
 package dev.dimasik.client.module.render;
 
+import com.mojang.blaze3d.textures.GpuTextureView;
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.IndexType;
 import com.mojang.blaze3d.PrimitiveTopology;
@@ -16,6 +18,7 @@ import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.systems.RenderSystem.AutoStorageIndexBuffer;
+import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
@@ -33,6 +36,8 @@ import dev.dimasik.client.system.core.ModuleEntry;
 import dev.dimasik.client.system.graphics.ShaderUtils;
 import dev.dimasik.client.system.visual.AmbienceUtils;
 import dev.dimasik.client.system.visual.AmbienceComponent;
+import dev.dimasik.client.system.visual.BeautifulComponent;
+import dev.dimasik.client.system.visual.TrailStyles;
 import dev.dimasik.client.system.visual.TrailsComponent;
 import dev.dimasik.client.system.ui.ThemeEditor;
 import dev.dimasik.client.system.core.MinecraftContext;
@@ -48,13 +53,17 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Random;
+import java.util.Set;
+import java.util.UUID;
 import java.util.Map.Entry;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.ToIntBiFunction;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.texture.AbstractTexture;
@@ -476,6 +485,189 @@ public class Trails extends Module {
    private static final String f_20259 = "dimasik";
    private static final String f_20260 = "images/dashtrail/dashbloomsample.png";
    private static final String f_20261 = "targetesp/glow";
+   private static final String SCENE_DEPTH = "SceneDepth";
+   private static final String MODE_SAKURA = "Сакура";
+   private static final String MODE_CONSTELLATION = "Созвездие";
+   private static final String MODE_VORTEX = "Вихрь";
+   private static final Identifier PETAL_TEXTURE = AmbienceUtils2.m_9311("trails/petal");
+   private static final Identifier STAR_TEXTURE = AmbienceUtils2.m_9311("trails/star");
+   private final Map<UUID, TrailStyles> styles = new HashMap<>();
+   private final RenderPipeline petalPipeline = AmbienceComponent.m_2718(AmbienceComponent.f_7671)
+      .m_2726("dimasik/trails_petals")
+      .m_2734(AmbienceUtils2.m_9312("dead_chams"))
+      .m_2740(AmbienceUtils2.m_9312("trails_particle"))
+      .m_2719(CompareOp.GREATER_THAN_OR_EQUAL)
+      .m_2737(false)
+      .m_2725(false)
+      .m_2732(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA)
+      .m_2739(DefaultVertexFormat.POSITION_TEX_COLOR, PrimitiveTopology.QUADS)
+      .m_2741("Sampler0")
+      .m_2741(SCENE_DEPTH)
+      .m_2722();
+   private final AhEvent2<BeautifulComponent> afterWorldListener = this::renderAfterWorld;
+   /** Scene depth without water, glass and other translucent blocks. */
+   private TextureTarget solidDepth;
+   private boolean solidDepthReady;
+   private boolean solidDepthCopied;
+   /** Set when the last frame drew a trail; while there is nothing to draw the depth is not copied. */
+   private boolean solidDepthUsed;
+
+   /**
+    * Trails are drawn after the water, otherwise it is blended over them and they look washed out. The water also writes
+    * depth, which would hide everything below its surface, so the depth from before the water is kept for the test.
+    */
+   private void captureSolidDepth(AimAssistEvent3 event) {
+      this.solidDepthReady = false;
+      RenderTarget main = f_11537.gameRenderer.mainRenderTarget();
+      if (f_11537.player == null || f_11537.level == null || main == null || main.getDepthTexture() == null) {
+         return;
+      }
+
+      if (this.solidDepth == null) {
+         this.solidDepth = new TextureTarget("trails-solid-depth", main.width, main.height, true, GpuFormat.RGBA8_UNORM);
+      } else if (this.solidDepth.width != main.width || this.solidDepth.height != main.height) {
+         this.solidDepth.resize(main.width, main.height);
+      }
+
+      this.solidDepthCopied = this.solidDepthUsed;
+      this.solidDepthUsed = false;
+      if (this.solidDepthCopied) {
+         this.solidDepth.copyDepthFrom(main);
+      }
+
+      this.solidDepthReady = true;
+   }
+
+   /** The first frame of a trail has no early copy, so it takes the depth as it is now. */
+   private GpuTextureView trailDepthView() {
+      this.solidDepthUsed = true;
+      if (!this.solidDepthCopied) {
+         this.solidDepth.copyDepthFrom(f_11537.gameRenderer.mainRenderTarget());
+         this.solidDepthCopied = true;
+      }
+
+      return this.solidDepth.getDepthTextureView();
+   }
+
+   private void renderAfterWorld(BeautifulComponent event) {
+      if (this.solidDepthReady) {
+         this.solidDepthReady = false;
+         this.m_6622(event);
+      }
+   }
+
+   private static void bindSceneDepth(RenderPass pass, RenderTarget scene) {
+      pass.bindTexture(SCENE_DEPTH, scene.getDepthTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+   }
+
+   /** The selected particle style, or null when one of the older modes is active. */
+   private TrailStyles.Style selectedStyle() {
+      ModuleEntry mode = this.f_19862.m_7564();
+      return mode == null ? null : switch (mode.m_1181()) {
+         case MODE_SAKURA -> TrailStyles.Style.SAKURA;
+         case MODE_CONSTELLATION -> TrailStyles.Style.CONSTELLATION;
+         case MODE_VORTEX -> TrailStyles.Style.VORTEX;
+         default -> null;
+      };
+   }
+
+   /** Lifetime, density, scale and color are shared by "Дима" and the particle styles. */
+   private boolean usesParticleSettings() {
+      return this.f_19862.m_7568(f_20254) || this.selectedStyle() != null;
+   }
+
+   /** "Призраки" have the same theme or own color choice as the particle settings. */
+   private boolean usesTrailColor() {
+      return this.usesParticleSettings() || this.f_19862.m_7568(f_20227);
+   }
+
+   /** Own trail and those of the players allowed by "Себе", "Игроки" and "Друзья". */
+   private boolean usesPlayerFilter() {
+      return this.f_19862.m_7568(f_20249) || this.selectedStyle() != null;
+   }
+
+   private void renderStyle(AimAssistEvent3 event, TrailStyles.Style style) {
+      double now = System.nanoTime() / 1.0E9;
+      this.updateStyles(event.m_5005().getGameTimeDeltaPartialTick(true), style, now);
+      if (this.styles.isEmpty()) {
+         return;
+      }
+
+      Camera camera = f_11537.gameRenderer.mainCamera();
+      Vec3 eye = camera.position();
+      Vec3 right = m_6588(new Vector3f(1.0F, 0.0F, 0.0F).rotate(camera.rotation()));
+      Vec3 up = m_6588(new Vector3f(0.0F, 1.0F, 0.0F).rotate(camera.rotation()));
+      Matrix4f pose = event.m_5006().last().pose();
+      float scale = this.f_19865.m_8768();
+      boolean themed = this.f_19866.m_8768();
+      int custom = this.f_19867.m_8768();
+      TrailStyles.Palette palette = index -> themed ? AmbienceUtils.m_2304(index % 360) : custom;
+
+      // All players share one draw per layer. The buffer is shared too, so finish a layer before starting the next.
+      switch (style) {
+         case SAKURA -> {
+            this.drawLayer(f_19855, this.f_19904, (trail, buffer) -> trail.buildPetalGlow(buffer, pose, eye, right, up, now, scale, palette));
+            this.drawLayer(PETAL_TEXTURE, this.petalPipeline, (trail, buffer) -> trail.buildPetals(buffer, pose, eye, now, scale, palette));
+         }
+         case CONSTELLATION -> {
+            this.drawLayer(f_19855, this.f_19904, (trail, buffer) -> trail.buildLinks(buffer, pose, eye, right, up, now, scale, palette));
+            this.drawLayer(STAR_TEXTURE, this.f_19904, (trail, buffer) -> trail.buildStars(buffer, pose, eye, right, up, now, scale, palette));
+         }
+         case VORTEX -> this.drawLayer(
+            f_19855, this.f_19904, (trail, buffer) -> trail.buildVortex(buffer, pose, eye, right, up, now, scale, palette)
+         );
+      }
+   }
+
+   private void updateStyles(float partialTick, TrailStyles.Style style, double now) {
+      Set<UUID> tracked = new HashSet<>();
+
+      for (Player player : f_11537.level.players()) {
+         if (!this.m_6599(player)) {
+            continue;
+         }
+
+         tracked.add(player.getUUID());
+         boolean self = player == f_11537.player;
+         Vec3 position = new Vec3(
+            Mth.lerp(partialTick, player.xo, player.getX()),
+            Mth.lerp(partialTick, player.yo, player.getY()),
+            Mth.lerp(partialTick, player.zo, player.getZ())
+         );
+         this.styles.computeIfAbsent(player.getUUID(), id -> new TrailStyles()).update(
+            style,
+            position,
+            !self || !f_11537.player.isHandsBusy(),
+            player.onGround(),
+            player.getBbHeight(),
+            self && f_11537.options.getCameraType().isFirstPerson(),
+            now,
+            this.f_19863.m_8768(),
+            this.f_19864.m_8768()
+         );
+      }
+
+      this.styles.entrySet().removeIf(entry -> {
+         if (tracked.contains(entry.getKey())) {
+            return false;
+         }
+
+         entry.getValue().fadeOut(now);
+         return entry.getValue().isEmpty();
+      });
+   }
+
+   private void drawLayer(Identifier texture, RenderPipeline pipeline, ToIntBiFunction<TrailStyles, BufferBuilder> layer) {
+      BufferBuilder buffer = AmbienceSession3.m_4161().m_4162(PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+      int vertices = 0;
+
+      for (TrailStyles trail : this.styles.values()) {
+         vertices += layer.applyAsInt(trail, buffer);
+      }
+
+      this.m_6608(buffer, texture, vertices, pipeline);
+   }
+
 
    private void m_6549(AimAssistEvent3 var1) {
       if (f_11537.options.getCameraType().isFirstPerson()) {
@@ -795,6 +987,7 @@ public class Trails extends Module {
 
    private void m_6576() {
       this.m_6560();
+      this.styles.clear();
       this.f_19894.clear();
       this.f_19895.clear();
       this.f_19896.clear();
@@ -1178,17 +1371,20 @@ public class Trails extends Module {
          new ModuleEntry(f_19913),
          new ModuleEntry(f_19914),
          new ModuleEntry(f_19915),
-         new ModuleEntry(f_19916)
+         new ModuleEntry(f_19916),
+         new ModuleEntry(MODE_SAKURA),
+         new ModuleEntry(MODE_CONSTELLATION),
+         new ModuleEntry(MODE_VORTEX)
       );
-      this.f_19863 = new SliderSetting(f_19917, f_19918, f_19919, f_19920).m_828(f_19921).m_822(() -> this.f_19862.m_7568(f_20254));
-      this.f_19864 = new SliderSetting(f_19922, f_19923, f_19924, f_19925).m_828(f_19926).m_822(() -> this.f_19862.m_7568(f_20253));
-      this.f_19865 = new SliderSetting(f_19927, 1.0F, f_19928, f_19929).m_828(f_19930).m_822(() -> this.f_19862.m_7568(f_20252));
-      this.f_19866 = new CheckboxSetting(f_19931, true).m_822(() -> this.f_19862.m_7568(f_20251));
-      this.f_19867 = new ColorSetting(f_19932, false, f_19933).m_822(() -> this.f_19862.m_7568(f_20250) && !this.f_19866.m_8768());
-      this.f_19868 = new CheckboxSetting(f_19934, true).m_822(() -> this.f_19862.m_7568(f_20249));
-      this.f_19869 = new CheckboxSetting(f_19935, true).m_822(() -> this.f_19862.m_7568(f_20248) && this.f_19868.m_8768());
-      this.f_19870 = new CheckboxSetting(f_19936, false).m_822(() -> this.f_19862.m_7568(f_20247));
-      this.f_19871 = new CheckboxSetting(f_19937, true).m_822(() -> this.f_19862.m_7568(f_20246));
+      this.f_19863 = new SliderSetting(f_19917, f_19918, f_19919, f_19920).m_828(f_19921).m_822(this::usesParticleSettings);
+      this.f_19864 = new SliderSetting(f_19922, f_19923, f_19924, f_19925).m_828(f_19926).m_822(this::usesParticleSettings);
+      this.f_19865 = new SliderSetting(f_19927, 1.0F, f_19928, f_19929).m_828(f_19930).m_822(this::usesParticleSettings);
+      this.f_19866 = new CheckboxSetting(f_19931, true).m_822(this::usesTrailColor);
+      this.f_19867 = new ColorSetting(f_19932, false, f_19933).ownThemeToggle().m_822(() -> this.usesTrailColor() && !this.f_19866.m_8768());
+      this.f_19868 = new CheckboxSetting(f_19934, true).m_822(this::usesPlayerFilter);
+      this.f_19869 = new CheckboxSetting(f_19935, true).m_822(() -> this.usesPlayerFilter() && this.f_19868.m_8768());
+      this.f_19870 = new CheckboxSetting(f_19936, false).m_822(this::usesPlayerFilter);
+      this.f_19871 = new CheckboxSetting(f_19937, true).m_822(this::usesPlayerFilter);
       this.f_19872 = new MultiChoiceSetting(
             f_19938,
             0,
@@ -1199,10 +1395,11 @@ public class Trails extends Module {
          )
          .m_822(() -> this.f_19862.m_7568(f_20245));
       this.f_19873 = new ColorSetting(f_19943, false, AmbienceUtils.m_2303(170, 40, 255, f_19944))
+         .ownThemeToggle()
          .m_822(() -> this.f_19862.m_7568(f_20243) && this.f_19872.m_7568(f_20244));
       this.f_19874 = new SliderSetting(f_19945, f_19946, f_19947, f_19948)
          .m_828(1.0F)
-         .m_822(() -> this.f_19862.m_7568(f_20242) && (this.f_19870.m_8768() || this.f_19871.m_8768()));
+         .m_822(() -> this.usesPlayerFilter() && (this.f_19870.m_8768() || this.f_19871.m_8768()));
       this.f_19875 = new CheckboxSetting(f_19949, false).m_822(() -> this.f_19862.m_7568(f_20241));
       this.f_19876 = new CheckboxSetting(f_19950, false).m_822(() -> this.f_19862.m_7568(f_20240));
       this.f_19877 = new CheckboxSetting(f_19951, true).m_822(() -> this.f_19862.m_7568(f_20239));
@@ -1215,9 +1412,9 @@ public class Trails extends Module {
       this.f_19881 = new SliderSetting(f_19962, f_19963, f_19964, 2.0F).m_828(f_19965).m_822(() -> this.f_19862.m_7568(f_20235));
       this.f_19882 = new SliderSetting(f_19966, f_19967, f_19968, f_19969).m_828(f_19970).m_822(() -> this.f_19862.m_7568(f_20234));
       this.f_19883 = new CheckboxSetting(f_19971, true).m_822(() -> this.f_19862.m_7568(f_20233));
-      this.f_19884 = new ColorSetting(f_19972, false, f_19973).m_822(() -> this.f_19862.m_7568(f_20232) && !this.f_19883.m_8768());
-      this.f_19885 = new ColorSetting(f_19974, false, f_19975).m_822(() -> this.f_19862.m_7568(f_20231) && !this.f_19883.m_8768());
-      this.f_19886 = new ColorSetting(f_19976, false, f_19977).m_822(() -> this.f_19862.m_7568(f_20230) && !this.f_19883.m_8768());
+      this.f_19884 = new ColorSetting(f_19972, false, f_19973).ownThemeToggle().m_822(() -> this.f_19862.m_7568(f_20232) && !this.f_19883.m_8768());
+      this.f_19885 = new ColorSetting(f_19974, false, f_19975).ownThemeToggle().m_822(() -> this.f_19862.m_7568(f_20231) && !this.f_19883.m_8768());
+      this.f_19886 = new ColorSetting(f_19976, false, f_19977).ownThemeToggle().m_822(() -> this.f_19862.m_7568(f_20230) && !this.f_19883.m_8768());
       this.f_19887 = new SliderSetting(f_19978, f_19979, f_19980, f_19981).m_828(1.0F).m_822(() -> this.f_19862.m_7568(f_20229));
       this.f_19888 = new SliderSetting(f_19982, f_19983, f_19984, f_19985).m_828(f_19986).m_822(() -> this.f_19862.m_7568(f_20228));
       this.f_19889 = new SliderSetting(f_19987, f_19988, 1.0F, f_19989).m_828(f_19990).m_822(() -> this.f_19862.m_7568(f_20227));
@@ -1233,13 +1430,14 @@ public class Trails extends Module {
       this.f_19904 = AmbienceComponent.m_2718(AmbienceComponent.f_7671)
          .m_2726(f_19993)
          .m_2734(AmbienceUtils2.m_9312(f_19994))
-         .m_2740(AmbienceUtils2.m_9312(f_19995))
+         .m_2740(AmbienceUtils2.m_9312("trails_particle"))
          .m_2719(CompareOp.GREATER_THAN_OR_EQUAL)
          .m_2737(false)
          .m_2725(false)
          .m_2732(BlendFunction.ADDITIVE)
          .m_2739(DefaultVertexFormat.POSITION_TEX_COLOR, PrimitiveTopology.QUADS)
          .m_2741(f_19996)
+         .m_2741(SCENE_DEPTH)
          .m_2722();
       this.f_19905 = AmbienceComponent.m_2718(AmbienceComponent.f_7671)
          .m_2726(f_19997)
@@ -1251,9 +1449,10 @@ public class Trails extends Module {
          .m_2732(BlendFunction.ADDITIVE)
          .m_2739(DefaultVertexFormat.POSITION_TEX_COLOR, PrimitiveTopology.TRIANGLES)
          .m_2729(f_20000, UniformType.UNIFORM_BUFFER)
+         .m_2741(SCENE_DEPTH)
          .m_2722();
       this.f_19906 = this::m_6556;
-      this.f_19907 = this::m_6622;
+      this.f_19907 = this::captureSolidDepth;
       this.m_795(
          this.f_19862,
          this.f_19863,
@@ -1401,7 +1600,7 @@ public class Trails extends Module {
          if (var3 == 0) {
             var5.close();
          } else {
-            GpuBuffer var6 = null;
+            VisualUpload var6 = null;
 
             try {
                DrawState var7 = var5.drawState();
@@ -1409,18 +1608,22 @@ public class Trails extends Module {
                AutoStorageIndexBuffer var9 = RenderSystem.getSequentialBuffer(var7.primitiveTopology());
                GpuBuffer var10 = var9.getBuffer(var8);
                IndexType var11 = var9.type();
-               var6 = RenderSystem.getDevice().createBuffer(() -> f_20221, 32, var5.vertexBuffer());
+               var6 = VisualUpload.upload(() -> f_20221, 32, var5.vertexBuffer());
                RenderTarget var12 = f_11537.gameRenderer.mainRenderTarget();
                CommandEncoder var13 = RenderSystem.getDevice().createCommandEncoder();
                AbstractTexture var14 = f_11537.getTextureManager().getTexture(var2);
                RenderPass var15 = var13.createRenderPass(
-                  () -> f_20220, var12.getColorTextureView(), Optional.empty(), var12.getDepthTextureView(), OptionalDouble.empty()
+                  () -> f_20220, var12.getColorTextureView(), Optional.empty(), this.trailDepthView(), OptionalDouble.empty()
                );
 
                try {
                   RenderSystem.bindDefaultUniforms(var15);
                   var15.setPipeline(var4);
                   var15.bindTexture(f_20211, var14.getTextureView(), var14.getSampler());
+                  if (var4 != this.f_19893) {
+                     bindSceneDepth(var15, var12);
+                  }
+
                   var15.setVertexBuffer(0, var6.slice());
                   var15.setIndexBuffer(var10, var11);
                   var15.drawIndexed(var8, 1, 0, 0, 0);
@@ -1456,8 +1659,8 @@ public class Trails extends Module {
          if (var2 == 0) {
             var5.close();
          } else {
-            GpuBuffer var6 = null;
-            GpuBuffer var7 = null;
+            VisualUpload var6 = null;
+            VisualUpload var7 = null;
 
             try {
                DrawState var8 = var5.drawState();
@@ -1465,7 +1668,7 @@ public class Trails extends Module {
                AutoStorageIndexBuffer var10 = RenderSystem.getSequentialBuffer(var8.primitiveTopology());
                GpuBuffer var11 = var10.getBuffer(var9);
                IndexType var12 = var10.type();
-               var6 = RenderSystem.getDevice().createBuffer(() -> f_20225, 32, var5.vertexBuffer());
+               var6 = VisualUpload.upload(() -> f_20225, 32, var5.vertexBuffer());
                RenderTarget var13 = f_11537.gameRenderer.mainRenderTarget();
                this.m_6604(var13.width, var13.height);
                CommandEncoder var14 = RenderSystem.getDevice().createCommandEncoder();
@@ -1484,7 +1687,7 @@ public class Trails extends Module {
                      .putVec4(0.0F, f_20155, 1.0F, f_20156)
                      .putVec4(2.0F, f_20157, 0.0F, 0.0F)
                      .get();
-                  var7 = RenderSystem.getDevice().createBuffer(() -> f_20224, 128, var19);
+                  var7 = VisualUpload.upload(() -> f_20224, 128, var19);
                } catch (Throwable var34) {
                   if (var18 != null) {
                      try {
@@ -1502,13 +1705,14 @@ public class Trails extends Module {
                }
 
                RenderPass var36 = var14.createRenderPass(
-                  () -> f_20223, this.f_19903.getColorTextureView(), Optional.of(new Vector4f(0.0F)), var13.getDepthTextureView(), OptionalDouble.empty()
+                  () -> f_20223, this.f_19903.getColorTextureView(), Optional.of(new Vector4f(0.0F)), this.trailDepthView(), OptionalDouble.empty()
                );
 
                try {
                   RenderSystem.bindDefaultUniforms(var36);
-                  var36.setUniform(f_20158, var7);
+                  var36.setUniform(f_20158, var7.buffer());
                   var36.setPipeline(this.f_19905);
+                  bindSceneDepth(var36, var13);
                   var36.setVertexBuffer(0, var6.slice());
                   var36.setIndexBuffer(var11, var12);
                   var36.drawIndexed(var9, 1, 0, 0, 0);
@@ -1530,13 +1734,14 @@ public class Trails extends Module {
 
                ShaderSession2.m_8389(this.f_19903, var13, var15, f_20159, 2.0F, f_20160);
                RenderPass var37 = var14.createRenderPass(
-                  () -> f_20222, var13.getColorTextureView(), Optional.empty(), var13.getDepthTextureView(), OptionalDouble.empty()
+                  () -> f_20222, var13.getColorTextureView(), Optional.empty(), this.trailDepthView(), OptionalDouble.empty()
                );
 
                try {
                   RenderSystem.bindDefaultUniforms(var37);
-                  var37.setUniform(f_20161, var7);
+                  var37.setUniform(f_20161, var7.buffer());
                   var37.setPipeline(this.f_19905);
+                  bindSceneDepth(var37, var13);
                   var37.setVertexBuffer(0, var6.slice());
                   var37.setIndexBuffer(var11, var12);
                   var37.drawIndexed(var9, 1, 0, 0, 0);
@@ -1613,7 +1818,7 @@ public class Trails extends Module {
    private int m_6612(int var1, int var2, double var3) {
       double var5 = (var3 * f_20057 + var1) % f_20058;
       float var7 = (float)((var5 >= f_20059 ? f_20060 - var5 : var5) / f_20061);
-      int var8 = ThemeEditor.m_3820(ThemeColorRole.MAIN);
+      int var8 = this.f_19866.m_8768() ? ThemeEditor.m_3820(ThemeColorRole.MAIN) : this.f_19867.m_8768();
       int var9 = AmbienceUtils.m_2302(var8, this.m_6589(var8, f_20062), var7);
       return AmbienceUtils.m_2303(AmbienceUtils.m_2309(var9), AmbienceUtils.m_2299(var9), AmbienceUtils.m_2308(var9), var2);
    }
@@ -1691,11 +1896,23 @@ public class Trails extends Module {
             this.f_19895.clear();
             this.f_19908 = null;
             this.f_19896.clear();
+            this.styles.clear();
             this.m_6585();
          }
 
          this.f_19909 = f_11537.level;
-         if (this.f_19862.m_7568(f_20030)) {
+         TrailStyles.Style style = this.selectedStyle();
+         if (style == null) {
+            this.styles.clear();
+         }
+
+         if (style != null) {
+            this.m_6585();
+            this.f_19894.clear();
+            this.f_19895.clear();
+            this.f_19908 = null;
+            this.renderStyle(var1, style);
+         } else if (this.f_19862.m_7568(f_20030)) {
             this.m_6585();
             this.f_19894.clear();
             this.f_19895.clear();
@@ -1726,6 +1943,11 @@ public class Trails extends Module {
    @Override
    public void m_732() {
       this.m_6576();
+      this.solidDepthReady = false;
+      if (this.solidDepth != null) {
+         this.solidDepth.destroyBuffers();
+         this.solidDepth = null;
+      }
    }
 
    private Vec3 m_6625(int var1) {

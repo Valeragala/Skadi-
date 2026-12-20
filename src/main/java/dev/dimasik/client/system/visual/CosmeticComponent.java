@@ -20,7 +20,7 @@ import dev.dimasik.client.system.ui.UiClippingRegion;
 import dev.dimasik.client.system.ui.UiLayoutUtils;
 
 import dev.dimasik.client.DimasikClient;
-import dev.dimasik.client.ui.screen.Screen_8;
+import dev.dimasik.client.ui.screen.ClickGuiHost;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
@@ -67,7 +67,15 @@ public final class CosmeticComponent {
    private static final String f_5381 = "1";
    private static final String f_5382 = "8";
    private static final String f_5383 = "9";
-   private final Screen_8 f_5384;
+   private final ClickGuiHost f_5384;
+   private boolean drawWindowChrome = true;
+   /**
+    * Компактный сайдбар для нового ClickGUI: без логотипа и групповых заголовков классического меню,
+    * категории идут сплошным списком сверху колонки.
+    */
+   private boolean compactSidebar;
+   private static final float COMPACT_SIDEBAR_TOP = 20.0F;
+   private static final float COMPACT_SIDEBAR_STEP = 34.0F;
    private final UiLayoutUtils f_5385 = new UiLayoutUtils();
    private final CosmeticComponent2 f_5386 = new CosmeticComponent2();
    private final CosmeticComponent3 f_5387 = new CosmeticComponent3();
@@ -206,23 +214,9 @@ public final class CosmeticComponent {
    private static final float f_5510 = 24.0F;
    private static final float f_5511 = 15.0F;
    private static final float f_5512 = 24.0F;
-   private static final float f_5513 = 20.0F;
-   private static final float f_5514 = 230.0F;
-   private static final float f_5515 = 24.0F;
-   private static final float f_5516 = 22.0F;
-   private static final float f_5517 = 16.0F;
-   private static final float f_5518 = 16.0F;
-   private static final float f_5519 = 16.0F;
-   private static final float f_5520 = 54.0F;
-   private static final String f_5521 = "P";
-   private static final float f_5522 = 16.0F;
-   private static final float f_5523 = 18.0F;
-   private static final float f_5524 = 16.0F;
-   private static final float f_5525 = 18.0F;
-   private static final String f_5526 = "Предпросмотр";
-   private static final String f_5527 = "Preview";
-   private static final float f_5528 = 42.0F;
-   private static final float f_5529 = 20.0F;
+   public static final float PREVIEW_GAP = 20.0F;
+   public static final float PREVIEW_WIDTH = 230.0F;
+   public static final float PREVIEW_HEADER = 54.0F;
    private static final float f_5530 = 72.0F;
    private static final float f_5531 = 6.0F;
    private static final float f_5532 = 42.0F;
@@ -485,6 +479,18 @@ public final class CosmeticComponent {
       }
    }
 
+   /**
+    * Новый ClickGUI рисует корпус окна сам, поэтому панель косметики
+    * в нём отключает собственный фон, рамку и разделители.
+    */
+   public void setCompactSidebar(boolean value) {
+      this.compactSidebar = value;
+   }
+
+   public void setDrawWindowChrome(boolean value) {
+      this.drawWindowChrome = value;
+   }
+
    public boolean isSearchFocused() {
       return this.f_5412;
    }
@@ -592,6 +598,9 @@ public final class CosmeticComponent {
    }
 
    private float m_2174(CosmeticComponent.Class_7lPgPEQq66jjHWRL var1, float var2) {
+      if (this.compactSidebar) {
+         return var2 + COMPACT_SIDEBAR_TOP + var1.ordinal() * COMPACT_SIDEBAR_STEP;
+      }
       return var2 + switch (var1) {
          case HATS -> f_5498;
          case MASKS -> f_5499;
@@ -1123,23 +1132,28 @@ public final class CosmeticComponent {
       };
    }
 
-   private void m_2196(GuiGraphicsExtractor var1, float var2, float var3) {
-      float var4 = this.f_5384.getGuiX() + this.f_5384.getGuiWidth() + f_5513;
-      float var5 = this.f_5384.getGuiY();
-      float var6 = f_5514;
-      float var7 = this.f_5384.getGuiHeight();
-      AimbotComponent5.m_4859(var4, var5, var6, var7, f_5515, this.f_5373);
+   /** Common frame for the wardrobe and TargetESP side previews. */
+   public static void drawPreviewFrame(float x, float y, float height) {
+      AimbotComponent5.m_4859(x, y, PREVIEW_WIDTH, height, 24.0F, ThemeEditor.m_3820(ThemeColorRole.SHADOW));
       if (ClickGuiComponent.m_5485() > 0) {
-         AimbotComponent5.m_4858(var4, var5, var6, var7, f_5516, f_5517, -1);
+         AimbotComponent5.m_4858(x, y, PREVIEW_WIDTH, height, 22.0F, 16.0F, -1);
       }
-
-      AimbotComponent5.m_4817(var4, var5, var6, var7, f_5518, this.f_5367);
-      AimbotComponent5.m_4854(var4, var5, var6, var7, 1.0F, f_5519, this.f_5369);
-      AimbotComponent5.m_4817(var4, var5 + f_5520, var6, 1.0F, 0.0F, this.f_5374);
-      this.m_2205(ArmorDurabilityUtils.logoFont(), f_5521, var4 + f_5522, var5 + f_5523, f_5524, f_5525, 16, this.f_5370);
+      AimbotComponent5.m_4817(x, y, PREVIEW_WIDTH, height, 16.0F, ThemeEditor.m_3820(ThemeColorRole.BACKGROUND));
+      AimbotComponent5.m_4854(x, y, PREVIEW_WIDTH, height, 1.0F, 16.0F, ThemeEditor.m_3820(ThemeColorRole.OUTLINE));
+      AimbotComponent5.m_4817(x, y + PREVIEW_HEADER, PREVIEW_WIDTH, 1.0F, 0.0F, ThemeEditor.m_3820(ThemeColorRole.LINE));
+      m_2205(ArmorDurabilityUtils.logoFont(), "P", x + 16.0F, y + 18.0F, 16.0F, 18.0F, 16, ThemeEditor.m_3820(ThemeColorRole.MAIN));
       AimbotComponent5.m_4866(
-         ArmorDurabilityUtils.m_9588(), ClickGuiUtils.m_804(f_5526, f_5527), var4 + f_5528, var5 + f_5529, 12, this.f_5371
+         ArmorDurabilityUtils.m_9588(), ClickGuiUtils.m_804("Предпросмотр", "Preview"),
+         x + 42.0F, y + 20.0F, 12, ThemeEditor.m_3820(ThemeColorRole.ACTIVE_TEXT)
       );
+   }
+
+   private void m_2196(GuiGraphicsExtractor var1, float var2, float var3) {
+      float var4 = this.f_5384.getGuiX() + this.f_5384.getGuiWidth() + PREVIEW_GAP;
+      float var5 = this.f_5384.getGuiY();
+      float var6 = PREVIEW_WIDTH;
+      float var7 = this.f_5384.getGuiHeight();
+      drawPreviewFrame(var4, var5, var7);
       if (Minecraft.getInstance().player != null) {
          float var8 = f_5530;
          float var9 = var4 + f_5531 - var8;
@@ -1239,7 +1253,9 @@ public final class CosmeticComponent {
       float var8 = AimbotComponent5.m_4821();
       AimbotComponent5.m_4864(var8 * var7 * this.f_5384.getLayoutContentAlpha(0));
       float var9 = this.f_5384.getGuiX() + this.m_2232();
-      this.m_2185();
+      if (this.drawWindowChrome) {
+         this.m_2185();
+      }
       this.m_2202(var2, var3);
       this.m_2171(var9, this.f_5384.getGuiY() + f_5440);
       this.m_2218(this.m_2213(), this.m_2210(), var2, var3);
@@ -1297,7 +1313,7 @@ public final class CosmeticComponent {
    private void m_2202(float var1, float var2) {
       float var3 = this.f_5384.getGuiX();
       float var4 = this.f_5384.getGuiY();
-      AimbotComponent5.m_4873(
+      if (!this.compactSidebar) AimbotComponent5.m_4873(
          ArmorDurabilityUtils.logoFont(),
          AmbienceUtils.m_2311(f_5460),
          var3 + this.f_5384.getSidebarWidth() * f_5461 - AimbotComponent5.m_4847(ArmorDurabilityUtils.logoFont(), f_5462, 30) * f_5463 + 2.0F,
@@ -1307,7 +1323,7 @@ public final class CosmeticComponent {
       );
       float var5 = this.f_5384.getSidebarLabelAlpha();
       float var6 = AimbotComponent5.m_4821();
-      if (var5 > f_5465) {
+      if (!this.compactSidebar && var5 > f_5465) {
          AimbotComponent5.m_4860(
             var3 + f_5466, var4 + f_5467, Math.max(0.0F, this.f_5384.getSidebarWidth() - f_5468), this.f_5384.getGuiHeight() - f_5469
          );
@@ -1364,7 +1380,7 @@ public final class CosmeticComponent {
       var1.enableScissor(var6.m_9507(), var6.m_9506(), var6.m_9505(), var6.m_9503());
    }
 
-   public CosmeticComponent(Screen_8 var1) {
+   public CosmeticComponent(ClickGuiHost var1) {
       this.f_5402 = new BoundedAnimation(1.0F, f_5420, ArrowsUtils.f_19100);
       this.f_5403 = new BoundedAnimation(1.0F, f_5421, ArrowsUtils.f_19100);
       this.f_5404 = new BoundedAnimation(1.0F, f_5422, ArrowsUtils.f_19100);
@@ -1385,10 +1401,10 @@ public final class CosmeticComponent {
    }
 
    private void m_2205(String var1, float var2, float var3, float var4, float var5, int var6, int var7) {
-      this.m_2205(ArmorDurabilityUtils.m_9591(), var1, var2, var3, var4, var5, var6, var7);
+      m_2205(ArmorDurabilityUtils.m_9591(), var1, var2, var3, var4, var5, var6, var7);
    }
 
-   private void m_2205(ScreenComponent5 font, String var1, float var2, float var3, float var4, float var5, int var6, int var7) {
+   private static void m_2205(ScreenComponent5 font, String var1, float var2, float var3, float var4, float var5, int var6, int var7) {
       float var8 = AimbotComponent5.m_4847(font, var1, var6);
       float var9 = AimbotComponent5.m_4863(font, var1, var3 + var5 * f_5646, var6);
       AimbotComponent5.m_4866(font, var1, var2 + (var4 - var8) * f_5647, var9, var6, var7);

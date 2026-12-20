@@ -1,5 +1,6 @@
 package dev.dimasik.client.module.render;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.IndexType;
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
@@ -602,7 +603,7 @@ public class HitMarkers extends Module {
          if (var2 == 0) {
             var5.close();
          } else {
-            GpuBuffer var6 = null;
+            VisualUpload var6 = null;
 
             try {
                DrawState var7 = var5.drawState();
@@ -610,7 +611,7 @@ public class HitMarkers extends Module {
                AutoStorageIndexBuffer var9 = RenderSystem.getSequentialBuffer(var7.primitiveTopology());
                GpuBuffer var10 = var9.getBuffer(var8);
                IndexType var11 = var9.type();
-               var6 = RenderSystem.getDevice().createBuffer(() -> var4 + "", 32, var5.vertexBuffer());
+               var6 = VisualUpload.upload(() -> var4 + "", 32, var5.vertexBuffer());
                RenderTarget var12 = f_11537.gameRenderer.mainRenderTarget();
                CommandEncoder var13 = RenderSystem.getDevice().createCommandEncoder();
                RenderPass var14 = var13.createRenderPass(() -> var4, var12.getColorTextureView(), Optional.empty());
@@ -729,7 +730,7 @@ public class HitMarkers extends Module {
          if (var3 == 0) {
             var6.close();
          } else {
-            GpuBuffer var7 = null;
+            VisualUpload var7 = null;
 
             try {
                DrawState var8 = var6.drawState();
@@ -737,7 +738,7 @@ public class HitMarkers extends Module {
                AutoStorageIndexBuffer var10 = RenderSystem.getSequentialBuffer(var8.primitiveTopology());
                GpuBuffer var11 = var10.getBuffer(var9);
                IndexType var12 = var10.type();
-               var7 = RenderSystem.getDevice().createBuffer(() -> var5 + "", 32, var6.vertexBuffer());
+               var7 = VisualUpload.upload(() -> var5 + "", 32, var6.vertexBuffer());
                RenderTarget var13 = f_11537.gameRenderer.mainRenderTarget();
                CommandEncoder var14 = RenderSystem.getDevice().createCommandEncoder();
                AbstractTexture var15 = f_11537.getTextureManager().getTexture(var2);

@@ -16,7 +16,7 @@ import dev.dimasik.client.system.world.OceanUtils;
 import dev.dimasik.client.DimasikClient;
 import dev.dimasik.client.module.misc.ClientSounds;
 import dev.dimasik.client.setting.impl.ColorSetting;
-import dev.dimasik.client.ui.screen.Screen_8;
+import dev.dimasik.client.ui.screen.ClickGuiHost;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
@@ -29,7 +29,7 @@ public class ThemeEditor {
    public static final EnumMap<ThemeColorRole, ColorSetting> f_10857 = new EnumMap<>(ThemeColorRole.class);
    private final List<ColorSettingControl> f_10858 = new ArrayList<>();
    private final Map<String, int[]> f_10859 = new LinkedHashMap<>();
-   private final Screen_8 f_10860;
+   private final ClickGuiHost f_10860;
    private final BoundedAnimation f_10861;
    private final InputComponent f_10862;
    private final VectorComponent f_10863;
@@ -881,7 +881,7 @@ public class ThemeEditor {
       AimbotComponent5.m_4830();
    }
 
-   public ThemeEditor(Screen_8 var1) {
+   public ThemeEditor(ClickGuiHost var1) {
       this.f_10861 = new BoundedAnimation(0.0F, f_10878);
       this.f_10862 = new InputComponent(this);
       this.f_10863 = new VectorComponent(this);
@@ -928,7 +928,7 @@ public class ThemeEditor {
    }
 
    @Generated
-   public Screen_8 m_3861() {
+   public ClickGuiHost m_3861() {
       return this.f_10860;
    }
 

@@ -1,5 +1,8 @@
 package dev.dimasik.client.module.render;
 
+import dev.dimasik.client.system.render.ViewCull;
+import dev.dimasik.client.module.misc.Optimization;
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.IndexType;
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
@@ -78,6 +81,8 @@ public class WorldParticles extends Module {
    private final CheckboxSetting f_20587;
    private final ColorSetting f_20588;
    private final List<WorldParticles.aztZH0xs3t5tppSZ> f_20589;
+   private final java.util.EnumMap<Class_6a9COkoS3NohmbgS, List<aztZH0xs3t5tppSZ>> byTexture =
+      new java.util.EnumMap<>(Class_6a9COkoS3NohmbgS.class);
    private final RenderPipeline f_20590;
    private final AhEvent2<AhEvent3> f_20591;
    private final AhEvent2<AimAssistEvent3> f_20592;
@@ -255,6 +260,7 @@ public class WorldParticles extends Module {
    private static final int f_20764 = -10092590;
 
    private void m_6702() {
+      this.byTexture.clear();
       this.f_20589.clear();
       this.f_20593 = null;
       this.f_20594 = null;
@@ -270,7 +276,7 @@ public class WorldParticles extends Module {
          if (var3 == 0) {
             var4.close();
          } else {
-            GpuBuffer var5 = null;
+            VisualUpload var5 = null;
 
             try {
                DrawState var6 = var4.drawState();
@@ -278,7 +284,7 @@ public class WorldParticles extends Module {
                AutoStorageIndexBuffer var8 = RenderSystem.getSequentialBuffer(var6.primitiveTopology());
                GpuBuffer var9 = var8.getBuffer(var7);
                IndexType var10 = var8.type();
-               var5 = RenderSystem.getDevice().createBuffer(() -> f_20747, 32, var4.vertexBuffer());
+               var5 = VisualUpload.upload(() -> f_20747, 32, var4.vertexBuffer());
                RenderTarget var11 = f_11537.gameRenderer.mainRenderTarget();
                CommandEncoder var12 = RenderSystem.getDevice().createCommandEncoder();
                AbstractTexture var13 = f_11537.getTextureManager().getTexture(var2);
@@ -358,6 +364,7 @@ public class WorldParticles extends Module {
    }
 
    private void m_6707(
+      List<aztZH0xs3t5tppSZ> particles,
       Identifier var1,
       WorldParticles.Class_6a9COkoS3NohmbgS var2,
       boolean var3,
@@ -374,7 +381,7 @@ public class WorldParticles extends Module {
       Matrix4f var16
    ) {
       BufferBuilder var17 = AmbienceSession3.m_4161().m_4162(PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-      byte var18 = 0;
+      int var18 = 0;
       float var19 = this.f_20576.m_8768();
       float var20 = Mth.lerp(var4, this.f_20596[1], this.f_20595[1]) * var19;
       float var21 = Mth.lerp(var4, this.f_20596[2], this.f_20595[2]);
@@ -382,7 +389,7 @@ public class WorldParticles extends Module {
       float var23 = Mth.lerp(var4, this.f_20596[4], this.f_20595[4]) * var19;
       int var24 = !var3 && this.f_20580.m_7568(f_20710) ? this.m_6710() : 0;
 
-      for (WorldParticles.aztZH0xs3t5tppSZ var26 : this.f_20589) {
+      for (WorldParticles.aztZH0xs3t5tppSZ var26 : particles) {
          if (var2 == null || var26.f_20518 == var2) {
             double var27 = Mth.lerp(var4, var26.f_20508, var26.f_20505);
             double var29 = Mth.lerp(var4, var26.f_20509, var26.f_20506);
@@ -404,7 +411,7 @@ public class WorldParticles extends Module {
                   float var45 = var3 ? var26.f_20516 * var8 * f_20719 : var26.f_20516 * f_20720;
                   var45 *= var44;
                   var45 = Math.min(var45, var26.f_20521 * f_20721);
-                  if (!(var45 <= f_20722)) {
+                  if (!(var45 <= f_20722) && this.viewCull.sphere(var33, var35, var37, var45 * 4.0F)) {
                      float var46 = var3 ? var41 * f_20723 : var41;
                      int var47 = var26.m_6696(var11, var10);
                      var47 = AmbienceUtils.m_2303(
@@ -542,6 +549,8 @@ public class WorldParticles extends Module {
       };
    }
 
+   private final ViewCull viewCull = new ViewCull();
+
    private void m_6713(AimAssistEvent3 var1) {
       if (!this.f_20589.isEmpty() && f_11537.player != null) {
          WorldParticles.Class_6a9COkoS3NohmbgS var2 = this.f_20594;
@@ -552,6 +561,7 @@ public class WorldParticles extends Module {
          double var7 = this.f_20583.m_8768().floatValue();
          double var9 = var7 * var7;
          float var11 = this.f_20581.m_8768();
+         this.viewCull.update(var1, Optimization.cullVisuals());
          boolean var12 = this.f_20585.m_8768();
          boolean var13 = this.f_20586.m_8768();
          int var14 = this.f_20587.m_8768() ? ThemeEditor.m_3820(ThemeColorRole.MAIN) : this.f_20588.m_8768();
@@ -560,15 +570,24 @@ public class WorldParticles extends Module {
          Matrix4f var18 = new Matrix4f().rotateY((float)Math.toRadians(-var5)).rotateX((float)Math.toRadians(var6));
          Matrix4f var19 = new Matrix4f();
          if (var2 == WorldParticles.Class_6a9COkoS3NohmbgS.RANDOM) {
-            for (WorldParticles.Class_6a9COkoS3NohmbgS var23 : WorldParticles.Class_6a9COkoS3NohmbgS.f_20502) {
-               this.m_6707(var23.f_20504, var23, false, var3, var4, var9, var11, var12, var13, var14, var15, var17, var18, var19);
+            boolean grouped = Optimization.optimizeVisuals();
+            if (grouped) {
+               for (var batch : byTexture.values()) batch.clear();
+               for (var particle : this.f_20589) {
+                  byTexture.computeIfAbsent(particle.f_20518, ignored -> new ArrayList<>()).add(particle);
+               }
+            }
+            for (var var23 : Class_6a9COkoS3NohmbgS.f_20502) {
+               var batch = grouped ? byTexture.get(var23) : this.f_20589;
+               if (batch == null || batch.isEmpty()) continue;
+               this.m_6707(batch, var23.f_20504, grouped ? null : var23, false, var3, var4, var9, var11, var12, var13, var14, var15, var17, var18, var19);
             }
          } else if (var2 != null) {
-            this.m_6707(var2.f_20504, var2, false, var3, var4, var9, var11, var12, var13, var14, var15, var17, var18, var19);
+            this.m_6707(this.f_20589, var2.f_20504, var2, false, var3, var4, var9, var11, var12, var13, var14, var15, var17, var18, var19);
          }
 
          if (!this.f_20580.m_7568(f_20709)) {
-            this.m_6707(WorldParticles.Class_6a9COkoS3NohmbgS.f_20503, null, true, var3, var4, var9, var11, var12, var13, var14, var15, var17, var18, var19);
+            this.m_6707(this.f_20589, WorldParticles.Class_6a9COkoS3NohmbgS.f_20503, null, true, var3, var4, var9, var11, var12, var13, var14, var15, var17, var18, var19);
          }
       }
    }

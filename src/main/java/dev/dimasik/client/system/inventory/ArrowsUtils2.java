@@ -1,5 +1,7 @@
 package dev.dimasik.client.system.inventory;
 
+import dev.dimasik.client.system.visual.HudBatch;
+import dev.dimasik.client.module.misc.Optimization;
 import dev.dimasik.client.system.chat.NameProtectComponent;
 import dev.dimasik.client.system.combat.AimbotComponent5;
 import dev.dimasik.client.system.core.MinecraftContext;
@@ -149,6 +151,11 @@ public final class ArrowsUtils2 implements PictureAccess, MinecraftContext {
       f_14627.m_4411(var0);
    }
 
+   /** A batch for {@link HudBatch} that shares the atlases of this one. */
+   public static ColorComponent4 createDirectBatch() {
+      return new ColorComponent4(f_14627);
+   }
+
    public static void flushHudBatch() {
       f_14627.flush();
    }
@@ -160,6 +167,11 @@ public final class ArrowsUtils2 implements PictureAccess, MinecraftContext {
    public static void m_5195(float var0, float var1, float var2, float var3, Vector4f var4, int var5) {
       float var6 = Math.max(Math.max(var4.x, var4.y), Math.max(var4.z, var4.w));
       if (!(var2 <= 0.0F) && !(var3 <= 0.0F) && !(var6 <= 0.0F)) {
+         if (Optimization.fastHudShadows()) {
+            f_14627.shadow(var0, var1, var2, var3, var4, var6, var5, false);
+            return;
+         }
+
          Vector4f var7 = AmbienceUtils.m_2298(var5);
          int var8 = (int)(var7.x * f_14675);
          int var9 = (int)(var7.y * f_14676);
@@ -409,6 +421,38 @@ public final class ArrowsUtils2 implements PictureAccess, MinecraftContext {
 
    public static void drawAmberPanel(float x, float y, float width, float height, int accent) {
       f_14627.m_4427(x, y, width, height, 0.0F, ColorComponent4.HUD_AMBER, new Vector4f(), accent);
+   }
+
+   public static void drawVoltPanel(float x, float y, float width, float height, float radius, float band, int tint) {
+      f_14627.m_4427(x, y, width, height, band, ColorComponent4.HUD_VOLT, new Vector4f(radius), tint);
+   }
+
+   /**
+    * Animated aurora panel. {@code primary} carries the opacity in its alpha; {@code secondary} is packed into the
+    * spare radius bytes, so only the first corner radius is used by the shader.
+    */
+   public static void drawMenuPattern(float x, float y, float w, float h, float radius, boolean topo, int accent) {
+      float time = (System.currentTimeMillis() % 3600000L) / 1000.0F;
+      f_14627.m_4427(x, y, w, h, time, topo ? ColorComponent4.MENU_TOPO : ColorComponent4.MENU_WAVES,
+         new Vector4f(radius, 0, 0, 0), accent);
+   }
+
+   public static void drawNebulaPanel(float x, float y, float width, float height, float radius, boolean frosted, int primary,
+                                      int secondary) {
+      float time = (System.currentTimeMillis() % 3_600_000L) / 1000.0F;
+      Vector4f packed = new Vector4f(radius, secondary >> 16 & 0xFF, secondary >> 8 & 0xFF, secondary & 0xFF);
+      f_14627.m_4427(x, y, width, height, time, frosted ? ColorComponent4.HUD_NEBULA_GLASS : ColorComponent4.HUD_NEBULA, packed, primary);
+   }
+
+   /**
+    * Жидкое стекло в стиле iOS: сцена за панелью размыта на {@code blur} px, преломлена у краёв фаской
+    * шириной {@code bevel} px на {@code refraction} px, с хроматикой и бликом по кромке.
+    * {@code tint} — цвет подкраски (альфа = непрозрачность), {@code tintAmount} — 0..255.
+    */
+   public static void drawLiquidGlass(float x, float y, float width, float height, float radius, float blur,
+                                      float refraction, float bevel, float tintAmount, int tint) {
+      f_14627.m_4427(x, y, width, height, blur, ColorComponent4.LIQUID_GLASS,
+         new Vector4f(radius, refraction, bevel, tintAmount), tint);
    }
 
    public static void m_5220(float var0, float var1, float var2, float var3, Vector4f var4, Vector4i var5) {

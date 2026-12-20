@@ -25,6 +25,11 @@ public class WindHop extends Module {
    private static final int QUEUE_TICKS = 10;
    private static final int SLOT_TIMEOUT_TICKS = 10;
    private static final float ROTATION_TOLERANCE = 6.0F;
+   /** Скільки тіків чекати приземлення перед броском, якщо гравець у повітрі. */
+   private static final int USE_WAIT_TICKS = 25;
+   /** Тривалість ротації вниз: поворот + очікування приземлення. */
+   private static final int ROTATION_DURATION_TICKS = 50;
+   private int useWaitTicks;
 
    private final CheckboxSetting legit = new CheckboxSetting("Легит", false);
    private final LegitItemUse legitUse = new LegitItemUse();
@@ -257,7 +262,11 @@ public class WindHop extends Module {
    private void m_5578() {
       int sourceSlot = this.inventorySlot >= 9 ? this.inventorySlot : this.f_16010;
       if (!f_11537.player.onGround()) {
-         this.finishBoost("useNotOnGround");
+         // Поки йшов поворот вниз, гравець міг відірватися від землі (стрибок, сходинка).
+         // Раніше тут цикл скасовувався, і заряд спрацьовував лише з другого натиску.
+         if (++this.useWaitTicks > USE_WAIT_TICKS) {
+            this.finishBoost("useNotOnGround");
+         }
          return;
       }
       if (sourceSlot < 0 || sourceSlot > 35) {
@@ -334,6 +343,7 @@ public class WindHop extends Module {
    }
 
    private void m_5579() {
+      this.useWaitTicks = 0;
       this.f_16008 = WindHop.pxg204TVNshUIjE7.USE;
    }
 
@@ -344,6 +354,7 @@ public class WindHop extends Module {
       this.f_16006 = new CheckboxSetting(f_16021, true);
       this.f_16007 = new AppleFarmerRotation();
       this.f_16008 = WindHop.pxg204TVNshUIjE7.IDLE;
+      this.useWaitTicks = 0;
       this.f_16009 = -1;
       this.f_16010 = -1;
       this.f_16013 = -1000;
@@ -357,7 +368,8 @@ public class WindHop extends Module {
    }
 
    private void m_5581() {
-      if (!f_11537.player.onGround() || f_11537.player.containerMenu != f_11537.player.inventoryMenu
+      // На землі бути не обов'язково: натиск у повітрі дочекається приземлення у фазі USE.
+      if (f_11537.player.containerMenu != f_11537.player.inventoryMenu
               || !f_11537.player.inventoryMenu.getCarried().isEmpty()) {
          this.finishBoost("startConditions");
          return;
@@ -391,7 +403,7 @@ public class WindHop extends Module {
       }
 
       this.f_16007.m_2950(f_11537.player.getYRot(), f_16022);
-      if (DimasikClient.m_9057().m_9049().m_2813().scheduleRotation(this.f_16007, 20, 10)) {
+      if (DimasikClient.m_9057().m_9049().m_2813().scheduleRotation(this.f_16007, ROTATION_DURATION_TICKS, 10)) {
          this.f_16015 = true;
          this.f_16011 = 0;
          this.f_16008 = WindHop.pxg204TVNshUIjE7.ROTATING;
@@ -407,6 +419,7 @@ public class WindHop extends Module {
       this.selectedSlotChanged = false;
       this.boostPlayer = null;
       this.f_16008 = WindHop.pxg204TVNshUIjE7.IDLE;
+      this.useWaitTicks = 0;
       this.f_16009 = -1;
       this.f_16010 = -1;
       this.f_16011 = 0;

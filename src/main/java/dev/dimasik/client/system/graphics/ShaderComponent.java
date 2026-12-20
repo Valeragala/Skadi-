@@ -34,7 +34,6 @@ import org.lwjgl.system.MemoryStack;
 public class ShaderComponent implements MinecraftContext, PictureAccess {
    private final RenderPipeline f_2522;
    private final Supplier<TextureTarget> f_2523;
-   private final RenderTarget f_2524;
    private final CommandEncoder f_2525;
    private static final String f_2526 = "dimasik/blur";
    private static final String f_2527 = "blur";
@@ -65,22 +64,22 @@ public class ShaderComponent implements MinecraftContext, PictureAccess {
          .m_2741(f_2532)
          .m_2722();
       this.f_2523 = Suppliers.memoize(() -> new TextureTarget(f_2539, 1920, 1024, false, GpuFormat.RGBA8_UNORM));
-      this.f_2524 = f_11537.gameRenderer.mainRenderTarget();
       this.f_2525 = RenderSystem.getDevice().createCommandEncoder();
    }
 
    public void m_1491(float var1, float var2, float var3, float var4, float var5, Vector4f var6, Vector4i var7) {
       if (!this.m_5994(var1, var2, var3, var4) && !this.m_5997(var7)) {
+         RenderTarget target = f_11537.gameRenderer.mainRenderTarget();
          TextureTarget var8 = this.f_2523.get();
-         if (var8.width != this.f_2524.width || var8.height != this.f_2524.height) {
-            var8.resize(this.f_2524.width, this.f_2524.height);
+         if (var8.width != target.width || var8.height != target.height) {
+            var8.resize(target.width, target.height);
          }
 
-         this.f_2525.copyTextureToTexture(this.f_2524.getColorTexture(), var8.getColorTexture(), 0, 0, 0, 0, 0, this.f_2524.width, this.f_2524.height);
+         this.f_2525.copyTextureToTexture(target.getColorTexture(), var8.getColorTexture(), 0, 0, 0, 0, 0, target.width, target.height);
          AmbienceSession3 var9 = AmbienceSession3.m_4161();
          BufferBuilder var10 = var9.m_4162(PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION);
          this.m_5999(var10, var1, var2, var3, var4);
-         RenderPass var11 = this.f_2525.createRenderPass(() -> f_2538, this.f_2524.getColorTextureView(), Optional.empty());
+         RenderPass var11 = this.f_2525.createRenderPass(() -> f_2538, target.getColorTextureView(), Optional.empty());
          var11.bindTexture(f_2533, var8.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
          RenderSystem.bindDefaultUniforms(var11);
          MemoryStack var15 = MemoryStack.stackPush();

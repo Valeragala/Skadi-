@@ -20,7 +20,7 @@ import org.joml.Vector4i;
 
 public final class ScreenComponent6 implements MinecraftContext {
    private static final float f_26215 = 242.0F;
-   private static final float f_26216 = 288.0F;
+   private static final float f_26216 = 346.0F;
    private static final float f_26217 = 12.0F;
    private static final float f_26218 = 225.0F;
    private static final float f_26219 = 47.0F;
@@ -31,6 +31,13 @@ public final class ScreenComponent6 implements MinecraftContext {
    private static final String f_26224 = "\ue127";
    private static final String f_26225 = "\ue128";
    private static final String f_26226 = "\ue129";
+   /** Строка переключения стиля меню (новый / классический) под выбором вида GUI. */
+   private static final float STYLE_DIVIDER_Y = 282.0F;
+   private static final float STYLE_LABEL_Y = 292.0F;
+   private static final float STYLE_BUTTON_Y = 312.0F;
+   private static final float STYLE_BUTTON_W = 68.0F;
+   private static final float STYLE_BUTTON_H = 26.0F;
+   private static final String STYLE_ICON = "\ue123";
    private final Screen_8 f_26227;
    private final BoundedAnimation f_26228;
    private final BoundedAnimation f_26229;
@@ -44,7 +51,7 @@ public final class ScreenComponent6 implements MinecraftContext {
    private static final float f_26237 = 242.0F;
    private static final float f_26238 = 12.0F;
    private static final float f_26239 = 8.0F;
-   private static final float f_26240 = 288.0F;
+   private static final float f_26240 = 346.0F;
    private static final float f_26241 = 14.0F;
    private static final float f_26242 = 10.0F;
    private static final float f_26243 = 10.0F;
@@ -80,7 +87,7 @@ public final class ScreenComponent6 implements MinecraftContext {
    private static final float f_26273 = 12.0F;
    private static final float f_26274 = 140.0F;
    private static final float f_26275 = 242.0F;
-   private static final float f_26276 = 288.0F;
+   private static final float f_26276 = 346.0F;
    private static final float f_26277 = 14.0F;
    private static final float f_26278 = 14.0F;
    private static final float f_26279 = 32.0F;
@@ -188,7 +195,7 @@ public final class ScreenComponent6 implements MinecraftContext {
    private static final double f_26383 = 103.0;
    private static final double f_26384 = 32.0;
    private static final double f_26385 = 242.0;
-   private static final double f_26386 = 288.0;
+   private static final double f_26386 = 346.0;
    private static final float f_26387 = 242.0F;
    private static final float f_26388 = 34.0F;
    private static final float f_26389 = 6.0F;
@@ -451,6 +458,8 @@ public final class ScreenComponent6 implements MinecraftContext {
       } else if (!this.f_26233 && AimAssistUtils2.m_2697(var1, var2, this.m_7801() + f_26393, this.m_7773() + f_26394, f_26395, f_26396)) {
          this.f_26231 = true;
          this.m_7785(var1);
+      } else if (this.clickStyleSwitch(var1, var2)) {
+         return true;
       } else {
          for (ClickGuiComponent.K4ufvBpHGycE5Var var7 : ClickGuiComponent.K4ufvBpHGycE5Var.values()) {
             float var8 = this.m_7801() + f_26397 + var7.ordinal() * f_26398;
@@ -607,6 +616,46 @@ public final class ScreenComponent6 implements MinecraftContext {
       this.m_7793(var4 + f_26338);
       this.m_7779(f_26339, ClickGuiUtils.m_804(f_26340, f_26341), var4 + f_26342);
       this.m_7767(var1, var2);
+      this.m_7793(var4 + STYLE_DIVIDER_Y);
+      this.m_7779(STYLE_ICON, ClickGuiUtils.m_804("Стиль меню", "Menu style"), var4 + STYLE_LABEL_Y);
+      this.drawStyleSwitch(var1, var2);
+   }
+
+   private void drawStyleSwitch(float mouseX, float mouseY) {
+      ClickGuiComponent.Style[] styles = ClickGuiComponent.Style.values();
+      float y = this.m_7773() + STYLE_BUTTON_Y;
+      for (int i = 0; i < styles.length; i++) {
+         float x = this.m_7794(0) + i * (STYLE_BUTTON_W + 5.0F);
+         boolean active = styles[i] == ClickGuiComponent.style();
+         boolean hovered = AimAssistUtils2.m_2697(mouseX, mouseY, x, y, STYLE_BUTTON_W, STYLE_BUTTON_H);
+         AimbotComponent5.m_4817(x, y, STYLE_BUTTON_W, STYLE_BUTTON_H, 7.0F,
+            AmbienceUtils.m_2306(ThemeEditor.m_3820(ThemeColorRole.SELECTED), active ? 0.55F : (hovered ? 0.32F : 0.18F)));
+         AimbotComponent5.m_4854(x, y, STYLE_BUTTON_W, STYLE_BUTTON_H, 1.0F, 7.0F,
+            active ? AmbienceUtils.m_2306(m_7775(), 0.5F) : ThemeEditor.m_3820(ThemeColorRole.OUTLINE));
+         String label = styles[i].label();
+         float width = AimbotComponent5.m_4847(ArmorDurabilityUtils.m_9588(), label, 11);
+         m_7788(label, x + (STYLE_BUTTON_W - width) * 0.5F, y + 7.5F, 11.0F,
+            active ? m_7775() : (hovered ? m_7784() : m_7791()));
+      }
+   }
+
+   /** Клик по кнопкам стиля: сохраняет выбор и сразу открывает меню в выбранном стиле. */
+   private boolean clickStyleSwitch(float mouseX, float mouseY) {
+      ClickGuiComponent.Style[] styles = ClickGuiComponent.Style.values();
+      float y = this.m_7773() + STYLE_BUTTON_Y;
+      for (int i = 0; i < styles.length; i++) {
+         if (AimAssistUtils2.m_2697(mouseX, mouseY, this.m_7794(0) + i * (STYLE_BUTTON_W + 5.0F), y, STYLE_BUTTON_W, STYLE_BUTTON_H)) {
+            ClickGuiComponent.Style style = styles[i];
+            if (style != ClickGuiComponent.style()) {
+               ClickGuiComponent.setStyle(style);
+               this.m_7796();
+               this.m_7772();
+               f_11537.gui.setScreen(DimasikClient.m_9057().m_9053().activeClickGui());
+            }
+            return true;
+         }
+      }
+      return false;
    }
 
    private static String m_7798(String var0, float var1, int var2) {

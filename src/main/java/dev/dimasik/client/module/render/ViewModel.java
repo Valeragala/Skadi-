@@ -25,6 +25,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFW;
@@ -35,6 +36,7 @@ public final class ViewModel extends Module {
    public static RenderTarget f_7982;
    private static volatile ViewModel.g14Ur6BWKefyEL89 f_7983 = ViewModel.g14Ur6BWKefyEL89.ITEM;
    private final BooleanSetting f_7984;
+   private final BooleanSetting resetButton;
    private final SliderSetting f_7985;
    private final SliderSetting f_7986;
    private final SliderSetting f_7987;
@@ -151,19 +153,28 @@ public final class ViewModel extends Module {
       }
    }
 
-   public void m_2865(InteractionHand var1, ItemStack var2, PoseStack var3) {
+   // var4 is the hand pose captured before HMI rotates it: offsets are expressed in that screen-aligned frame,
+   // so dragging right/up in the editor always moves the item right/up regardless of camera or HMI rotation.
+   public void m_2865(InteractionHand var1, ItemStack var2, PoseStack var3, Matrix4fc var4) {
       if (var1 != InteractionHand.MAIN_HAND || !(var2.getItem() instanceof CrossbowItem)) {
-         boolean var4 = var1 == InteractionHand.MAIN_HAND;
-         Vector3f var5 = f_11537.gameRenderer.mainCamera().rotation().transform(new Vector3f(
-            (var4 ? this.f_7985 : this.f_7989).m_8768(),
-            (var4 ? this.f_7986 : this.f_7990).m_8768(),
-            (var4 ? this.f_7987 : this.f_7991).m_8768()
+         boolean var5 = var1 == InteractionHand.MAIN_HAND;
+         m_2866(var3, var4, new Vector3f(
+            (var5 ? this.f_7985 : this.f_7989).m_8768(),
+            (var5 ? this.f_7986 : this.f_7990).m_8768(),
+            (var5 ? this.f_7987 : this.f_7991).m_8768()
          ));
-         Matrix4f var6 = var3.last().pose();
-         var6.m30(var6.m30() + var5.x);
-         var6.m31(var6.m31() + var5.y);
-         var6.m32(var6.m32() + var5.z);
       }
+   }
+
+   private static void m_2866(PoseStack var0, Matrix4fc var1, Vector3f var2) {
+      if (var1 != null) {
+         var1.transformDirection(var2);
+      }
+
+      Matrix4f var3 = var0.last().pose();
+      var3.m30(var3.m30() + var2.x);
+      var3.m31(var3.m31() + var2.y);
+      var3.m32(var3.m32() + var2.z);
    }
 
    public void m_2848(InteractionHand var1, boolean var2, PoseStack var3) {
@@ -173,20 +184,17 @@ public final class ViewModel extends Module {
       var3.translate(var5, var6, 0.0F);
    }
 
-   public void m_2849(InteractionHand var1, boolean var2, PoseStack var3) {
-      boolean var4 = var1 == InteractionHand.MAIN_HAND;
-      float var5 = (var2 ? (var4 ? this.f_7995 : this.f_7999) : (var4 ? this.f_7993 : this.f_7997)).m_8768();
-      float var6 = (var2 ? (var4 ? this.f_7996 : this.f_8000) : (var4 ? this.f_7994 : this.f_7998)).m_8768();
-      Vector3f var7 = f_11537.gameRenderer.mainCamera().rotation().transform(new Vector3f(var5, var6, 0.0F));
-      Matrix4f var8 = var3.last().pose();
-      var8.m30(var8.m30() + var7.x);
-      var8.m31(var8.m31() + var7.y);
-      var8.m32(var8.m32() + var7.z);
+   public void m_2849(InteractionHand var1, boolean var2, PoseStack var3, Matrix4fc var4) {
+      boolean var5 = var1 == InteractionHand.MAIN_HAND;
+      float var6 = (var2 ? (var5 ? this.f_7995 : this.f_7999) : (var5 ? this.f_7993 : this.f_7997)).m_8768();
+      float var7 = (var2 ? (var5 ? this.f_7996 : this.f_8000) : (var5 ? this.f_7994 : this.f_7998)).m_8768();
+      m_2866(var3, var4, new Vector3f(var6, var7, 0.0F));
    }
 
    public ViewModel() {
       super(f_8011, f_8012, Category.RENDER);
       this.f_7984 = new BooleanSetting(f_8013).m_1474(this::m_2857).m_1472();
+      this.resetButton = new BooleanSetting("Сбросить положение").m_1474(this::resetPositions).m_1472();
       this.f_7985 = new SliderSetting(f_8014, 0.0F, f_8015, f_8016).m_828(f_8017);
       this.f_7986 = new SliderSetting(f_8018, 0.0F, f_8019, f_8020).m_828(f_8021);
       this.f_7987 = new SliderSetting(f_8022, 0.0F, f_8023, f_8024).m_828(f_8025);
@@ -206,6 +214,7 @@ public final class ViewModel extends Module {
       this.f_8001 = this::m_2859;
       this.m_795(
          this.f_7984,
+         this.resetButton,
          this.f_7985,
          this.f_7986,
          this.f_7987,
@@ -236,6 +245,26 @@ public final class ViewModel extends Module {
          return f_7981;
       } else {
          return false;
+      }
+   }
+
+   /** Resets every position (hand group, hand part, item part, both hands) and both scale sliders. */
+   private void resetPositions() {
+      SliderSetting[] positions = {
+         this.f_7985, this.f_7986, this.f_7987,
+         this.f_7989, this.f_7990, this.f_7991,
+         this.f_7993, this.f_7994, this.f_7995, this.f_7996,
+         this.f_7997, this.f_7998, this.f_7999, this.f_8000
+      };
+      for (SliderSetting slider : positions) {
+         slider.m_818(0.0F);
+      }
+
+      this.f_7988.m_818(1.0F);
+      this.f_7992.m_818(1.0F);
+      if (f_11537.gui.screen() instanceof ViewModel.Class_9VlSiRZKcoNJNslR editor) {
+         editor.f_7949 = 1.0F;
+         editor.f_7950 = 1.0F;
       }
    }
 

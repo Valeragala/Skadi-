@@ -20,6 +20,11 @@ public final class PurchaseHistory {
     private final List<Entry> entries = new ArrayList<>();
     private final List<Attempt> pending = new ArrayList<>();
 
+    private java.util.function.Consumer<Entry> listener = entry -> {};
+
+    /** Called once for every purchase the server has confirmed. */
+    public void onPurchase(java.util.function.Consumer<Entry> listener) { this.listener = listener; }
+
     private record Attempt(Entry entry, String hoverName, String itemName, String catalogName) {
         boolean matches(String name, long price, int quantity, String seller) {
             return entry.price() == price && (quantity == 0 || entry.quantity() == quantity)
@@ -97,6 +102,7 @@ public final class PurchaseHistory {
     private void add(Entry entry) {
         entries.addFirst(entry);
         if (entries.size() > 100) entries.removeLast();
+        listener.accept(entry);
     }
 
     public List<Entry> entries() { return List.copyOf(entries); }

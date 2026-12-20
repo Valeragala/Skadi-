@@ -1,5 +1,6 @@
 package dev.dimasik.client.module.render;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.IndexType;
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
@@ -149,7 +150,7 @@ public class KillSpray extends Module {
    private void m_3340(BufferBuilder var1) {
       MeshData var2 = var1.build();
       if (var2 != null) {
-         GpuBuffer var3 = null;
+         VisualUpload var3 = null;
 
          try {
             DrawState var4 = var2.drawState();
@@ -157,7 +158,7 @@ public class KillSpray extends Module {
             AutoStorageIndexBuffer var6 = RenderSystem.getSequentialBuffer(var4.primitiveTopology());
             GpuBuffer var7 = var6.getBuffer(var5);
             IndexType var8 = var6.type();
-            var3 = RenderSystem.getDevice().createBuffer(() -> f_10048, 32, var2.vertexBuffer());
+            var3 = VisualUpload.upload(() -> f_10048, 32, var2.vertexBuffer());
             RenderTarget var9 = f_11537.gameRenderer.mainRenderTarget();
             AbstractTexture var10 = f_11537.getTextureManager().getTexture(f_10001);
             CommandEncoder var11 = RenderSystem.getDevice().createCommandEncoder();

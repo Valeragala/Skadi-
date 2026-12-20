@@ -146,7 +146,8 @@ public class WorldComponent2 extends ChatBase {
       int var15 = AmbienceUtils.m_2306(muted, f_1464);
       ArrowsUtils2.m_5191(var13 - f_1466, var14 - f_1467, f_1468, f_1469, 1.0F, var15);
       if (var17 > f_1470) {
-         int timerColor = style == HudAppearance.Style.AMBER ? style.color(ThemeColorRole.MAIN) : ThemeEditor.m_3820(ThemeColorRole.MAIN);
+         int timerColor = style == HudAppearance.Style.AMBER || style == HudAppearance.Style.VOLT
+            ? style.color(ThemeColorRole.MAIN) : ThemeEditor.m_3820(ThemeColorRole.MAIN);
          ArrowsUtils2.m_5191(var13 - f_1471, var14 - f_1472, f_1473, f_1474, var17, timerColor);
       }
 

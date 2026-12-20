@@ -3,19 +3,9 @@ package dev.dimasik.client.system.neural.v2;
 import java.io.*;
 import java.util.Random;
 
-/**
- * Single-layer GRU that predicts the next yaw/pitch step as a Gaussian distribution.
- *
- * <p>Inputs: one feature vector per client tick. Outputs: {@code muYaw, muPitch, logSigmaYaw,
- * logSigmaPitch} in normalised delta units. Training uses the negative log-likelihood of the
- * observed manual delta. The learned variance describes conditional uncertainty; it does not
- * by itself guarantee realistic trajectories or performance on unseen situations.
- *
- * <p>Both training and inference share the exact same forward pass. Training uses truncated
- * back-propagation through time over short windows and Adam with global gradient clipping.
- */
+/** Native inference for the GRU with a three-component, two-axis mixture head. */
 public final class NeuroGRU {
-    public static final int OUT = 4;
+    public static final int OUT = 15;
     public static final int DEFAULT_HIDDEN = 32;
     private static final double LOG_SIGMA_MIN = -4.0;
     private static final double LOG_SIGMA_MAX = -0.5;
@@ -30,14 +20,6 @@ public final class NeuroGRU {
 
     /** Value arrays, gradient arrays and Adam moments, all in the same order. */
     private final double[][] value;
-    private final double[][] grad;
-    private final double[][] moment1;
-    private final double[][] moment2;
-    private int adamStep;
-
-    /** Scratch buffers for training; the trainer is single-threaded. */
-    private double[][] zs, rs, ns, rhs, hs, hPrev;
-    private double[] state, outTmp, dhNext, dy, dh, dan, daz, dar, drh;
 
     public NeuroGRU(int in, int hidden, Random random) {
         this.in = in;
@@ -62,14 +44,7 @@ public final class NeuroGRU {
         xavier(wo, Math.sqrt(6.0 / (hidden + OUT)), random);
 
         this.value = new double[][]{wz, uz, bz, wr, ur, br, wn, un, bn, wo, bo};
-        this.grad = new double[value.length][];
-        this.moment1 = new double[value.length][];
-        this.moment2 = new double[value.length][];
-        for (int i = 0; i < value.length; i++) {
-            grad[i] = new double[value[i].length];
-            moment1[i] = new double[value[i].length];
-            moment2[i] = new double[value[i].length];
-        }
+
     }
 
     private static void xavier(double[] matrix, double bound, Random random) {
@@ -140,7 +115,13 @@ public final class NeuroGRU {
 
     private double dotInput(float[] x, double[] w, int j) {
         double sum = 0.0;
-        for (int i = 0; i < in; i++) sum += x[i] * w[i * hidden + j];
+        int first = 0;
+        if (in == NeuroData.MOTION_INPUTS) {
+            sum = Math.clamp(x[0] * 6.0, -4., 4.) * w[j]
+                + Math.clamp(x[1] * 4.5, -4., 4.) * w[hidden + j];
+            first = 2;
+        }
+        for (int i = first; i < in; i++) sum += x[i] * w[i * hidden + j];
         return sum;
     }
 
@@ -150,17 +131,6 @@ public final class NeuroGRU {
         return sum;
     }
 
-    /** NLL of one observation in normalised units; used for validation. */
-    public static double nll(double[] out, float targetYaw, float targetPitch) {
-        double logSy = clamp(out[2]);
-        double logSp = clamp(out[3]);
-        double sy = Math.exp(logSy);
-        double sp = Math.exp(logSp);
-        double ey = (out[0] - targetYaw) / sy;
-        double ep = (out[1] - targetPitch) / sp;
-        return 0.5 * (ey * ey + ep * ep) + logSy + logSp;
-    }
-
     private static double clamp(double logSigma) {
         return Math.max(LOG_SIGMA_MIN, Math.min(LOG_SIGMA_MAX, logSigma));
     }
@@ -168,177 +138,6 @@ public final class NeuroGRU {
     /** Standard deviation in normalised delta units, using the same clamp as training. */
     public static double sigma(double logSigma) {
         return Math.exp(clamp(logSigma));
-    }
-
-    public double validationError(float[][] x, float[] yaw, float[] pitch) {
-        double[] state = new double[hidden];
-        double sum = 0.0;
-        for (int t = 0; t < x.length; t++) {
-            double[] out = forward(x[t], state);
-            sum += nll(out, yaw[t], pitch[t]);
-        }
-        return x.length == 0 ? Double.NaN : sum / x.length;
-    }
-
-    // ------------------------------------------------------------------ training
-
-    /**
-     * Accumulates gradients for one contiguous window. {@link #applyGradients} performs the Adam
-     * update once per batch. The window always starts from a zero hidden state.
-     */
-    public void accumulate(float[][] xs, float[] yaw, float[] pitch, int batchSize) {
-        int t = xs.length;
-        if (t == 0) return;
-        int h = hidden;
-        ensureScratch(t);
-        java.util.Arrays.fill(state, 0.0);
-
-        // Aliases for the gradient arrays in constructor order.
-        double[] gwz = grad[0], guz = grad[1], gbz = grad[2];
-        double[] gwr = grad[3], gur = grad[4], gbr = grad[5];
-        double[] gwn = grad[6], gun = grad[7], gbn = grad[8];
-        double[] gwo = grad[9], gbo = grad[10];
-
-        for (int step = 0; step < t; step++) {
-            System.arraycopy(state, 0, hPrev[step], 0, h);
-            forwardStep(xs[step], hPrev[step], hs[step], outTmp,
-                    zs[step], rs[step], ns[step], rhs[step]);
-            System.arraycopy(hs[step], 0, state, 0, h);
-        }
-
-        double scale = 1.0 / (t * Math.max(1, batchSize));
-        java.util.Arrays.fill(dhNext, 0.0);
-
-        for (int step = t - 1; step >= 0; step--) {
-            for (int o = 0; o < OUT; o++) {
-                double sum = bo[o];
-                for (int j = 0; j < h; j++) sum += hs[step][j] * wo[j * OUT + o];
-                outTmp[o] = sum;
-            }
-            double logSyRaw = outTmp[2];
-            double logSpRaw = outTmp[3];
-            double logSy = clamp(logSyRaw);
-            double logSp = clamp(logSpRaw);
-            double sy = Math.exp(logSy);
-            double sp = Math.exp(logSp);
-            double ey = (outTmp[0] - yaw[step]) / sy;
-            double ep = (outTmp[1] - pitch[step]) / sp;
-
-            dy[0] = ey / sy;
-            dy[1] = ep / sp;
-            dy[2] = logSyRaw < LOG_SIGMA_MIN || logSyRaw > LOG_SIGMA_MAX ? 0.0 : 1.0 - ey * ey;
-            dy[3] = logSpRaw < LOG_SIGMA_MIN || logSpRaw > LOG_SIGMA_MAX ? 0.0 : 1.0 - ep * ep;
-
-            java.util.Arrays.fill(dh, 0.0);
-            for (int o = 0; o < OUT; o++) {
-                double g = dy[o] * scale;
-                gbo[o] += g;
-                for (int j = 0; j < h; j++) {
-                    gwo[j * OUT + o] += g * hs[step][j];
-                    dh[j] += wo[j * OUT + o] * dy[o];
-                }
-            }
-            for (int j = 0; j < h; j++) dh[j] += dhNext[j];
-
-            for (int j = 0; j < h; j++) {
-                double dz = dh[j] * (ns[step][j] - hPrev[step][j]);
-                double dn = dh[j] * zs[step][j];
-                daz[j] = dz * zs[step][j] * (1.0 - zs[step][j]);
-                dan[j] = dn * (1.0 - ns[step][j] * ns[step][j]);
-            }
-            for (int i = 0; i < h; i++) {
-                double sum = 0.0;
-                for (int j = 0; j < h; j++) sum += dan[j] * un[i * h + j];
-                drh[i] = sum;
-            }
-            for (int i = 0; i < h; i++) {
-                dar[i] = drh[i] * hPrev[step][i] * rs[step][i] * (1.0 - rs[step][i]);
-            }
-
-            for (int i = 0; i < in; i++) {
-                double xi = xs[step][i] * scale;
-                for (int j = 0; j < h; j++) {
-                    gwz[i * h + j] += daz[j] * xi;
-                    gwr[i * h + j] += dar[j] * xi;
-                    gwn[i * h + j] += dan[j] * xi;
-                }
-            }
-            for (int i = 0; i < h; i++) {
-                double hi = hPrev[step][i] * scale;
-                double rhi = rhs[step][i] * scale;
-                for (int j = 0; j < h; j++) {
-                    guz[i * h + j] += daz[j] * hi;
-                    gur[i * h + j] += dar[j] * hi;
-                    gun[i * h + j] += dan[j] * rhi;
-                }
-            }
-            for (int j = 0; j < h; j++) {
-                gbz[j] += daz[j] * scale;
-                gbr[j] += dar[j] * scale;
-                gbn[j] += dan[j] * scale;
-            }
-
-            for (int i = 0; i < h; i++) {
-                double next = dh[i] * (1.0 - zs[step][i]) + drh[i] * rs[step][i];
-                for (int j = 0; j < h; j++) {
-                    next += daz[j] * uz[i * h + j] + dar[j] * ur[i * h + j];
-                }
-                dhNext[i] = next;
-            }
-        }
-    }
-
-    private void ensureScratch(int t) {
-        int h = hidden;
-        if (zs == null || zs.length < t) {
-            zs = new double[t][h];
-            rs = new double[t][h];
-            ns = new double[t][h];
-            rhs = new double[t][h];
-            hs = new double[t][h];
-            hPrev = new double[t][h];
-        }
-        if (state == null) {
-            state = new double[h];
-            outTmp = new double[OUT];
-            dhNext = new double[h];
-            dy = new double[OUT];
-            dh = new double[h];
-            dan = new double[h];
-            daz = new double[h];
-            dar = new double[h];
-            drh = new double[h];
-        }
-    }
-
-    /** Adam update with global gradient-norm clipping. */
-    public void applyGradients(double learningRate) {
-        double norm = 0.0;
-        for (double[] g : grad) for (double v : g) {
-            if (!Double.isFinite(v)) throw new IllegalStateException("Non-finite GRU gradient");
-            norm += v * v;
-        }
-        if (!Double.isFinite(norm)) throw new IllegalStateException("GRU gradient overflow");
-        norm = Math.sqrt(norm);
-        double clip = norm > 5.0 ? 5.0 / norm : 1.0;
-        adamStep++;
-        double beta1 = 0.9, beta2 = 0.999, eps = 1e-8;
-        double bc1 = 1.0 - Math.pow(beta1, adamStep);
-        double bc2 = 1.0 - Math.pow(beta2, adamStep);
-        for (int p = 0; p < value.length; p++) {
-            double[] w = value[p], g = grad[p], m = moment1[p], v = moment2[p];
-            for (int i = 0; i < w.length; i++) {
-                double gi = g[i] * clip;
-                m[i] = beta1 * m[i] + (1.0 - beta1) * gi;
-                v[i] = beta2 * v[i] + (1.0 - beta2) * gi * gi;
-                w[i] -= learningRate * (m[i] / bc1) / (Math.sqrt(v[i] / bc2) + eps);
-            }
-        }
-        zeroGradients();
-    }
-
-    public void zeroGradients() {
-        for (double[] g : grad) java.util.Arrays.fill(g, 0.0);
     }
 
     // ------------------------------------------------------------------ persistence

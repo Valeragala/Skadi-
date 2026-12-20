@@ -101,7 +101,12 @@ public class EntityMixin implements ElytraTargetAccess, CriticalsAccess {
          NoPush var4 = DimasikClient.m_9057().m_9049().m_2801().m_3542();
          if (var4.m_776() && var4.f_1652.m_7145(f_36656)) {
             if ((Object)this == var3.player || var1 == var3.player) {
-               var2.cancel();
+               Entity other = (Object)this == var3.player ? var1 : (Entity)(Object)this;
+               Aura aura = DimasikClient.m_9057().m_9049().m_2801().m_3576();
+               // SpookyTime как в Deluxe: цель продолжает отталкивать, в хитбокс не вжаться.
+               if (aura == null || !aura.keepsTargetPush(other)) {
+                  var2.cancel();
+               }
             }
          } else {
             Aura var5 = DimasikClient.m_9057().m_9049().m_2801().m_3576();

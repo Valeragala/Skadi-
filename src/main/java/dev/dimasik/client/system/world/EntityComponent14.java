@@ -10,6 +10,9 @@ import dev.dimasik.client.system.core.OwnerUtils;
 import dev.dimasik.client.system.event.AhEvent2;
 import dev.dimasik.client.system.feature.AiTesterUtils;
 import dev.dimasik.client.system.hud.LootTrackerComponent;
+import dev.dimasik.client.system.hud.HudAppearance;
+import dev.dimasik.client.DimasikClient;
+import java.util.ArrayList;
 import dev.dimasik.client.system.inventory.ArmorDurabilityUtils;
 import dev.dimasik.client.system.inventory.ArrowSwapComponent;
 import dev.dimasik.client.system.inventory.ArrowsUtils;
@@ -339,16 +342,137 @@ public final class EntityComponent14 implements MinecraftContext {
    private static final float f_32693 = 12.0F;
    private static final float f_32694 = 7.0F;
 
+   private boolean compactTarget() {
+      return this.f_32406 != null && this.f_32408 != null && this.f_32413 != null && this.appearance != null;
+   }
+
+   private float menuWidth() { return this.compactTarget() ? 270.0F : 158.0F; }
+   private CheckboxSetting totemCounter;
+   public void withTotemCounter(CheckboxSetting setting) { this.totemCounter = setting; }
+
    public void m_9060(float var1, float var2) {
       if (this.f_32428) {
          this.m_9093();
       } else {
          float var3 = this.m_9092();
-         this.f_32431 = Math.clamp(var1 + f_32491, f_32492, Math.max(f_32492, f_11537.getWindow().getScreenWidth() - f_32493 - f_32494));
+         this.f_32431 = Math.clamp(var1 + f_32491, f_32492, Math.max(f_32492, f_11537.getWindow().getScreenWidth() - this.menuWidth() - f_32494));
          this.f_32432 = Math.clamp(var2 + f_32495, f_32496, Math.max(f_32496, f_11537.getWindow().getScreenHeight() - var3 - f_32497));
          this.f_32428 = true;
          this.m_9088();
       }
+   }
+
+   private List<ModuleEntry> targetStyles() {
+      List<ModuleEntry> styles = new ArrayList<>(this.f_32406.m_8768());
+      for (ModuleEntry option : this.appearance.m_8768()) {
+         if (!HudAppearance.INHERIT.equals(option.m_1181()) && !HudAppearance.CLASSIC.equals(option.m_1181())) styles.add(option);
+      }
+      return styles;
+   }
+
+   private boolean targetStyleSelected(ModuleEntry option) {
+      HudAppearance.Style style = HudAppearance.resolve(this.appearance,
+         DimasikClient.m_9057().m_9049().m_2801().m_3433().hudAppearance());
+      if (this.f_32406.m_8768().contains(option)) {
+         return this.f_32406.m_7564() == option && (style == HudAppearance.Style.CLASSIC
+            || HudAppearance.AMBER_TARGET.equals(option.m_1181()));
+      }
+      if (HudAppearance.AMBER_TARGET.equals(this.f_32406.m_7564().m_1181())) return false;
+      return switch (style) {
+         case PRISM -> HudAppearance.PRISM.equals(option.m_1181());
+         case VOLT -> HudAppearance.VOLT.equals(option.m_1181());
+         case NEBULA -> HudAppearance.NEBULA.equals(option.m_1181());
+         default -> false;
+      };
+   }
+
+   private void targetButton(float x, float y, float width, String label, boolean selected) {
+      int accent = ThemeEditor.m_3820(ThemeColorRole.MAIN);
+      int fill = selected ? AmbienceUtils.m_2306(accent, 0.28F) : ThemeEditor.m_3820(ThemeColorRole.WINDOW_BACKGROUND_TWO);
+      ArrowsUtils2.m_5199(x, y, width, 20.0F, 4.0F, fill);
+      ScreenComponent5 font = ArmorDurabilityUtils.m_9588();
+      float textWidth = AimbotComponent5.m_4847(font, label, 11);
+      ArrowsUtils2.m_5186(font, label, x + (width - textWidth) / 2.0F, y + 5.0F, 11,
+         ThemeEditor.m_3820(selected ? ThemeColorRole.WINDOW_TEXT : ThemeColorRole.WINDOW_SUR_TEXT));
+   }
+
+   private void renderCompactTarget(float mouseX) {
+      float x = this.f_32431 + 10.0F, y = this.f_32433;
+      ScreenComponent5 font = ArmorDurabilityUtils.m_9588();
+      int text = ThemeEditor.m_3820(ThemeColorRole.WINDOW_TEXT);
+      int muted = ThemeEditor.m_3820(ThemeColorRole.WINDOW_SUR_TEXT);
+      ArrowsUtils2.m_5186(font, "Вид", x, y + 27.0F, 11, muted);
+      List<ModuleEntry> styles = this.targetStyles();
+      float w = (250.0F - (styles.size() - 1) * 3.0F) / styles.size();
+      for (int i = 0; i < styles.size(); i++) this.targetButton(x + i * (w + 3.0F), y + 42.0F, w, Integer.toString(i + 1), this.targetStyleSelected(styles.get(i)));
+      this.targetToggle(x, y + 72.0F, "От головы", this.f_32408);
+      if (this.f_32411 != null) this.targetToggle(x + 125.0F, y + 72.0F, this.f_32412, this.f_32411);
+      if (this.f_32409 != null) this.targetToggle(x, y + 98.0F, this.f_32410, this.f_32409);
+      if (this.f_32415 != null) this.targetToggle(x + 125.0F, y + 98.0F, this.f_32417, this.f_32415);
+      ArrowsUtils2.m_5186(font, "Частицы: " + this.f_32414.apply(this.f_32413.m_8768()), x, y + 128.0F, 11, text);
+      float ratio = this.m_9066(this.f_32413);
+      ArrowsUtils2.m_5199(x, y + 145.0F, 105.0F, 3.0F, 1.0F, ThemeEditor.m_3820(ThemeColorRole.WINDOW_BACKGROUND_TWO));
+      ArrowsUtils2.m_5199(x, y + 145.0F, 105.0F * ratio, 3.0F, 1.0F, ThemeEditor.m_3820(ThemeColorRole.MAIN));
+      if (this.f_32429) this.targetSlider(mouseX);
+      if (this.f_32407 != null) {
+         List<ModuleEntry> options = this.f_32407.m_8768();
+         float bw = (125.0F - (options.size() - 1) * 3.0F) / options.size();
+         for (int i = 0; i < options.size(); i++) this.targetButton(x + 125.0F + i * (bw + 3.0F), y + 130.0F, bw,
+            options.get(i).m_1181(), this.f_32407.m_7564() == options.get(i));
+      }
+      if (this.f_32415 != null && this.f_32416 != null && this.f_32415.m_8768()) {
+         ArrowsUtils2.m_5186(font, "Размер 3D: " + this.f_32416.m_8768(), x, y + 163.0F, 11, text);
+         ArrowsUtils2.m_5199(x + 115.0F, y + 168.0F, 135.0F * this.m_9066(this.f_32416), 3.0F, 1.0F, ThemeEditor.m_3820(ThemeColorRole.MAIN));
+         if (this.f_32430) this.targetSlider3d(mouseX);
+      }
+      if (this.totemCounter != null) this.targetToggle(x, y + 185.0F, "Тотемы", this.totemCounter);
+   }
+
+   private void targetToggle(float x, float y, String label, CheckboxSetting setting) {
+      ArrowsUtils2.m_5186(ArmorDurabilityUtils.m_9588(), label, x, y + 5.0F, 11, ThemeEditor.m_3820(ThemeColorRole.WINDOW_TEXT));
+      this.targetButton(x + 99.0F, y, 20.0F, setting.m_8768() ? "+" : "–", setting.m_8768());
+   }
+
+   private void targetSlider(float mouseX) { this.setCompactSlider(this.f_32413, mouseX, this.f_32431 + 10.0F, 105.0F); }
+   private void targetSlider3d(float mouseX) { this.setCompactSlider(this.f_32416, mouseX, this.f_32431 + 125.0F, 135.0F); }
+   private void setCompactSlider(SliderSetting setting, float mouseX, float x, float width) {
+      float value = setting.m_824() + Math.clamp((mouseX - x) / width, 0.0F, 1.0F) * (setting.m_813() - setting.m_824());
+      if (setting.m_817() > 0.0F) value = (float)AuraUtils.m_1308(value, setting.m_817());
+      setting.m_823(value);
+   }
+
+   private boolean clickCompactTarget(float mx, float my) {
+      float x = this.f_32431 + 10.0F, y = this.f_32433;
+      List<ModuleEntry> styles = this.targetStyles();
+      float w = (250.0F - (styles.size() - 1) * 3.0F) / styles.size();
+      for (int i = 0; i < styles.size(); i++) if (AimAssistUtils2.m_2697(mx, my, x + i * (w + 3.0F), y + 42.0F, w, 20.0F)) {
+         ModuleEntry option = styles.get(i);
+         if (this.f_32406.m_8768().contains(option)) {
+            this.f_32406.m_1767(option); this.appearance.m_1766(HudAppearance.CLASSIC);
+         } else {
+            this.f_32406.m_1767(this.f_32406.m_8768().getFirst()); this.appearance.m_1767(option);
+         }
+         return true;
+      }
+      CheckboxSetting[] toggles = {this.f_32408, this.f_32411, this.f_32409, this.f_32415};
+      if (this.totemCounter != null && AimAssistUtils2.m_2697(mx, my, x, y + 185.0F, 119.0F, 20.0F)) {
+         this.totemCounter.m_823(!this.totemCounter.m_8768());
+         return true;
+      }
+      for (int i = 0; i < toggles.length; i++) if (toggles[i] != null && AimAssistUtils2.m_2697(mx, my, x + (i % 2) * 125.0F, y + 72.0F + (i / 2) * 26.0F, 119.0F, 20.0F)) {
+         if (i == 3 && !toggles[i].m_8768() && this.f_32409 != null && this.f_32409.m_8768()) { this.m_9085(); return true; }
+         toggles[i].m_823(!toggles[i].m_8768());
+         if (i == 2 && toggles[i].m_8768() && this.f_32415 != null) this.f_32415.m_823(false);
+         return true;
+      }
+      if (AimAssistUtils2.m_2697(mx, my, x, y + 138.0F, 105.0F, 16.0F)) { this.f_32429 = true; this.targetSlider(mx); return true; }
+      if (this.f_32415 != null && this.f_32416 != null && this.f_32415.m_8768() && AimAssistUtils2.m_2697(mx, my, x + 115.0F, y + 160.0F, 135.0F, 16.0F)) { this.f_32430 = true; this.targetSlider3d(mx); return true; }
+      if (this.f_32407 != null) {
+         List<ModuleEntry> options = this.f_32407.m_8768();
+         float bw = (125.0F - (options.size() - 1) * 3.0F) / options.size();
+         for (int i = 0; i < options.size(); i++) if (AimAssistUtils2.m_2697(mx, my, x + 125.0F + i * (bw + 3.0F), y + 130.0F, bw, 20.0F)) { this.f_32407.m_1767(options.get(i)); return true; }
+      }
+      return false;
    }
 
    private void m_9061(float var1, float var2, float var3) {
@@ -498,7 +622,21 @@ public final class EntityComponent14 implements MinecraftContext {
       this.m_9090(var1, this.m_9072(var1), var2, var3, var4, var5, var6);
    }
 
+   private boolean numberedStyles() {
+      return this.f_32405 != null && (this.appearance != null || "Вид".equals(this.f_32403));
+   }
+
    private void m_9068(ModuleEntry var1) {
+      if (this.numberedStyles() && this.appearance != null) {
+         if (this.appearance.m_8768().contains(var1)) {
+            this.f_32405.get().m_1767(this.f_32405.get().m_8768().getFirst());
+            this.appearance.m_1767(var1);
+         } else {
+            this.f_32405.get().m_1767(var1);
+            this.appearance.m_1766(HudAppearance.CLASSIC);
+         }
+         return;
+      }
       if (this.f_32407 != null) {
          this.f_32407.m_1767(var1);
       } else if (this.f_32404 != null) {
@@ -519,7 +657,13 @@ public final class EntityComponent14 implements MinecraftContext {
 
       var1 = this.m_9081(var1);
       var2 = this.m_9065(var2);
-      if (var3 == 0 && this.appearance != null && this.selectAppearance(var1, var2)) {
+      if (this.compactTarget()) {
+         if (var3 == 0 && this.clickCompactTarget(var1, var2)) return true;
+         if (AimAssistUtils2.m_2697(var1, var2, this.f_32431, this.f_32433, this.menuWidth(), this.m_9092())) return true;
+         this.m_9093();
+         return false;
+      }
+      if (var3 == 0 && this.appearance != null && !this.numberedStyles() && this.selectAppearance(var1, var2)) {
          return true;
       }
       if (var3 == 0 && this.m_9075()) {
@@ -712,6 +856,28 @@ public final class EntityComponent14 implements MinecraftContext {
    }
 
    private boolean m_9072(ModuleEntry var1) {
+      if (this.numberedStyles()) {
+         MultiChoiceSetting setting = this.appearance != null ? this.appearance : this.f_32405.get();
+         if (this.appearance != null && !setting.m_8768().contains(var1)) {
+            HudAppearance.Style resolved = HudAppearance.resolve(setting,
+               DimasikClient.m_9057().m_9049().m_2801().m_3433().hudAppearance());
+            return this.f_32405.get().m_7564() == var1 && (resolved == HudAppearance.Style.CLASSIC
+               || HudAppearance.AMBER_POTIONS.equals(var1.m_1181()));
+         }
+         if (setting.m_7568(HudAppearance.INHERIT)) {
+            HudAppearance.Style resolved = HudAppearance.resolve(setting,
+               DimasikClient.m_9057().m_9049().m_2801().m_3433().hudAppearance());
+            String name = switch (resolved) {
+               case CLASSIC -> HudAppearance.CLASSIC;
+               case PRISM -> HudAppearance.PRISM;
+               case AMBER -> HudAppearance.AMBER;
+               case VOLT -> HudAppearance.VOLT;
+               case NEBULA -> HudAppearance.NEBULA;
+            };
+            return name.equals(var1.m_1181()) && (this.appearance == null || resolved != HudAppearance.Style.CLASSIC);
+         }
+         return setting.m_7564() == var1;
+      }
       if (this.f_32407 != null) {
          return this.f_32407.m_7564() == var1;
       } else {
@@ -870,21 +1036,21 @@ public final class EntityComponent14 implements MinecraftContext {
 
                try {
                   AimbotComponent5.m_4814(new Matrix4f());
-                  AimAssistUtils2.m_2692(this.f_32431, this.f_32433, f_32569, this.f_32434, this.f_32435);
+                  AimAssistUtils2.m_2692(this.f_32431, this.f_32433, this.menuWidth(), this.f_32434, this.f_32435);
                   AimbotComponent5.m_4864(var6 * var2);
                   ArrowsUtils2.m_5201(ArmorDurabilityUtils.m_9588(), ArmorDurabilityUtils.m_9591());
 
                   try {
                      if (LootTrackerComponent.m_7743()) {
-                        LootTrackerComponent.m_7752(this.f_32431, this.f_32433, f_32570, this.f_32434, f_32571);
+                        LootTrackerComponent.m_7752(this.f_32431, this.f_32433, this.menuWidth(), this.f_32434, f_32571);
                      } else {
                         ArrowsUtils2.m_5211(
-                           this.f_32431, this.f_32433, f_32572, this.f_32434, f_32573, m_9103(ThemeColorRole.WINDOW_SHADOW, f_32574)
+                           this.f_32431, this.f_32433, this.menuWidth(), this.f_32434, f_32573, m_9103(ThemeColorRole.WINDOW_SHADOW, f_32574)
                         );
                         ArrowsUtils2.m_5199(
-                           this.f_32431, this.f_32433, f_32575, this.f_32434, f_32576, ThemeEditor.m_3820(ThemeColorRole.WINDOW_BACKGROUND)
+                           this.f_32431, this.f_32433, this.menuWidth(), this.f_32434, f_32576, ThemeEditor.m_3820(ThemeColorRole.WINDOW_BACKGROUND)
                         );
-                        LootTrackerComponent.m_7738(this.f_32431, this.f_32433, f_32577, this.f_32434, f_32578);
+                        LootTrackerComponent.m_7738(this.f_32431, this.f_32433, this.menuWidth(), this.f_32434, f_32578);
                      }
 
                      ArrowsUtils2.m_5186(
@@ -905,8 +1071,10 @@ public final class EntityComponent14 implements MinecraftContext {
                         ThemeEditor.m_3820(ThemeColorRole.MAIN)
                      );
                      int var8 = ThemeEditor.m_3820(ThemeColorRole.WINDOW_SUR_TEXT);
-                     this.m_9102(this.f_32403, this.m_9077(), this.f_32433 + f_32586, var8, var8);
-                     if (this.m_9075()) {
+                     if (!this.compactTarget()) this.m_9102(this.f_32403, this.m_9077(), this.f_32433 + f_32586, var8, var8);
+                     if (this.compactTarget()) {
+                        this.renderCompactTarget(var3);
+                     } else if (this.m_9075()) {
                         this.m_9061(var3, var4, 1.0F);
                      } else if (this.m_9105()) {
                         this.m_9079(1.0F);
@@ -919,7 +1087,7 @@ public final class EntityComponent14 implements MinecraftContext {
                            this.m_9100((ModuleEntry)var9.get(var10), var10, 1.0F, 1.0F, var3, var4);
                         }
                      }
-                     if (this.appearance != null) {
+                     if (this.appearance != null && !this.numberedStyles() && !this.compactTarget()) {
                         this.renderAppearance();
                      }
                   } finally {
@@ -1000,7 +1168,7 @@ public final class EntityComponent14 implements MinecraftContext {
          m_9103(ThemeColorRole.MAIN, var11 * var13)
       );
       ArrowsUtils2.m_5186(
-         ArmorDurabilityUtils.m_9588(), var1.m_1181(), this.f_32431 + f_32682 + f_32683 * var11 + 2.0F * var12 + var14, var3 + f_32684, 11, var15
+         ArmorDurabilityUtils.m_9588(), this.numberedStyles() && this.m_9101().contains(var1) ? Integer.toString(this.m_9101().indexOf(var1) + 1) : var1.m_1181(), this.f_32431 + f_32682 + f_32683 * var11 + 2.0F * var12 + var14, var3 + f_32684, 11, var15
       );
    }
 
@@ -1011,7 +1179,7 @@ public final class EntityComponent14 implements MinecraftContext {
          float var4 = this.m_9092();
          float var5 = f_11537.getWindow().getScreenWidth();
          float var6 = f_11537.getWindow().getScreenHeight();
-         float var7 = var5 - f_32498 - f_32499;
+         float var7 = var5 - this.menuWidth() - f_32499;
          float var8 = var6 - var4 - f_32500;
          float var9 = f_32501;
          float var10 = var1 + var3 + var9;
@@ -1031,7 +1199,7 @@ public final class EntityComponent14 implements MinecraftContext {
    }
 
    private float m_9092() {
-      return this.baseHeight() + (this.appearance == null ? 0.0F : APPEARANCE_HEIGHT);
+      return this.compactTarget() ? (this.totemCounter != null ? 215.0F : 190.0F) : this.baseHeight() + (this.appearance == null || this.numberedStyles() ? 0.0F : APPEARANCE_HEIGHT);
    }
 
    private float baseHeight() {
@@ -1087,14 +1255,15 @@ public final class EntityComponent14 implements MinecraftContext {
       int muted = ThemeEditor.m_3820(ThemeColorRole.WINDOW_SUR_TEXT);
       int accent = ThemeEditor.m_3820(ThemeColorRole.MAIN);
       ArrowsUtils2.m_5199(x, y - 18.0F, 137.0F, 1.0F, 0.0F, AmbienceUtils.m_2306(muted, 0.26F));
-      ArrowsUtils2.m_5186(font, "Оформление", x, y - 14.0F, 11, muted);
+      ArrowsUtils2.m_5186(font, "Вид", x, y - 14.0F, 11, muted);
       for (ModuleEntry option : this.appearance.m_8768()) {
          float width = this.appearanceButtonWidth(option);
          boolean selected = this.appearance.m_7564() == option;
          int fill = selected ? AmbienceUtils.m_2306(accent, 0.28F) : ThemeEditor.m_3820(ThemeColorRole.WINDOW_BACKGROUND_TWO);
          ArrowsUtils2.m_5199(x, y, width, 19.0F, 4.0F, fill);
-         float labelWidth = AimbotComponent5.m_4847(font, option.m_1181(), 11);
-         ArrowsUtils2.m_5186(font, option.m_1181(), x + (width - labelWidth) * 0.5F, y + 4.0F, 11,
+         String label = option == this.appearance.m_8768().getFirst() ? HudAppearance.INHERIT : Integer.toString(this.appearance.m_8768().indexOf(option));
+         float labelWidth = AimbotComponent5.m_4847(font, label, 11);
+         ArrowsUtils2.m_5186(font, label, x + (width - labelWidth) * 0.5F, y + 4.0F, 11,
             selected ? textColor : muted);
          x += width + 1.0F;
       }
@@ -1215,6 +1384,18 @@ public final class EntityComponent14 implements MinecraftContext {
    }
 
    private List<ModuleEntry> m_9101() {
+      if (this.numberedStyles()) {
+         List<ModuleEntry> options = new ArrayList<>(this.f_32405.get().m_8768());
+         options.removeIf(option -> HudAppearance.INHERIT.equals(option.m_1181()));
+         if (this.appearance != null) {
+            for (ModuleEntry option : this.appearance.m_8768()) {
+               if (!HudAppearance.INHERIT.equals(option.m_1181()) && !HudAppearance.CLASSIC.equals(option.m_1181())) {
+                  options.add(option);
+               }
+            }
+         }
+         return options;
+      }
       if (this.f_32407 != null) {
          return this.f_32407.m_8768();
       } else {

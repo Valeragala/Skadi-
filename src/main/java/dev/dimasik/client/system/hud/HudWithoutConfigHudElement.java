@@ -1,5 +1,6 @@
 package dev.dimasik.client.system.hud;
 
+import dev.dimasik.client.system.visual.HudBatch;
 import dev.dimasik.client.system.combat.AimAssistEvent;
 import dev.dimasik.client.system.combat.AimbotComponent5;
 import dev.dimasik.client.system.config.ConfigUtils;
@@ -34,5 +35,6 @@ public class HudWithoutConfigHudElement extends HudElement {
       AimbotComponent5.m_4844();
       AimbotComponent5.m_4871();
       ArrowsUtils2.m_5201(ArmorDurabilityUtils.m_9588(), ArmorDurabilityUtils.m_9591());
+      HudBatch.begin();
    }
 }

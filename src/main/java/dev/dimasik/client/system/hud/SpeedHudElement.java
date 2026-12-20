@@ -1,6 +1,7 @@
 package dev.dimasik.client.system.hud;
 
 import dev.dimasik.client.system.combat.AimAssistEvent;
+import dev.dimasik.client.system.combat.AimbotComponent5;
 import dev.dimasik.client.system.event.AhEvent2;
 import dev.dimasik.client.system.inventory.ArmorDurabilityUtils;
 import dev.dimasik.client.system.inventory.ArrowsUtils2;
@@ -35,12 +36,80 @@ public class SpeedHudElement extends HudElement {
       super(f_31527, f_31528, f_31529, f_31530, f_31531);
    }
 
+   private void renderNebulaSpeed(String value) {
+      var font = ArmorDurabilityUtils.m_9588();
+      var icons = ArmorDurabilityUtils.m_9591();
+      float valueWidth = Math.max(AimbotComponent5.m_4847(font, "00.0", 13), AimbotComponent5.m_4847(font, value, 13));
+      float unitWidth = AimbotComponent5.m_4847(font, "b/s", 10);
+      float meter = 26.0F;
+      float width = NebulaHud.CHIP + 2.0F + valueWidth + 4.0F + unitWidth + 8.0F + meter + 9.0F;
+      float left = this.m_3998();
+      float top = this.m_3993();
+      float center = top + NebulaHud.CHIP * 0.5F;
+      float speed;
+      try {
+         speed = Float.parseFloat(value.replace(',', '.'));
+      } catch (NumberFormatException exception) {
+         speed = 0.0F;
+      }
+      this.m_4012(width);
+      this.m_4007(NebulaHud.CHIP);
+      this.m_4013();
+      ArrowsUtils2.m_5201(font, icons);
+      try {
+         float valueX = NebulaHud.chip(left, top, width, f_31539);
+         ArrowsUtils2.m_5186(font, value, valueX + valueWidth - AimbotComponent5.m_4847(font, value, 13), NebulaHud.textY(center, 13), 13,
+            HudAppearance.NEBULA_TEXT);
+         ArrowsUtils2.m_5186(font, "b/s", valueX + valueWidth + 4.0F, NebulaHud.textY(center, 10) + 0.5F, 10, HudAppearance.NEBULA_MUTED);
+         // Sprint is ~5.6 b/s; the meter fills up to roughly elytra/boosted speeds.
+         HudAppearance.drawNebulaBar(left + width - 9.0F - meter, center - 1.5F, meter, 3.0F, speed / 20.0F);
+      } finally {
+         ArrowsUtils2.m_5193(font, icons);
+         this.m_4005();
+      }
+   }
+
+   private void renderVoltSpeed(String value) {
+      var font = ArmorDurabilityUtils.m_9588();
+      var icons = ArmorDurabilityUtils.m_9591();
+      float iconWidth = AimbotComponent5.m_4847(icons, f_31539, 12);
+      float valueWidth = Math.max(AimbotComponent5.m_4847(font, "00.0", 13), AimbotComponent5.m_4847(font, value, 13));
+      float width = 26.0F + iconWidth + valueWidth + AimbotComponent5.m_4847(font, "b/s", 11);
+      float height = HudAppearance.VOLT_CHIP;
+      float left = this.m_3998();
+      float top = this.m_3993();
+      float center = top + height * 0.5F;
+      this.m_4013();
+      ArrowsUtils2.m_5201(font, icons);
+      try {
+         HudAppearance.drawVoltChip(left, top, width, height, 1.0F);
+         ArrowsUtils2.m_5186(icons, f_31539, left + 8.0F, HudAppearance.voltTextY(center, 12), 12, HudAppearance.VOLT_ACCENT);
+         float valueX = left + 14.0F + iconWidth;
+         ArrowsUtils2.m_5186(font, value, valueX + valueWidth - AimbotComponent5.m_4847(font, value, 13),
+            HudAppearance.voltTextY(center, 13), 13, HudAppearance.VOLT_TEXT);
+         ArrowsUtils2.m_5186(font, "b/s", valueX + valueWidth + 3.0F, HudAppearance.voltTextY(center, 11) + 0.5F, 11, HudAppearance.VOLT_MUTED);
+      } finally {
+         ArrowsUtils2.m_5193(font, icons);
+         this.m_4005();
+      }
+      this.m_4012(width);
+      this.m_4007(height);
+   }
+
    public void m_8784(AimAssistEvent var1) {
       if (!DimasikClient.m_9057().m_9049().m_2801().m_3433().m_6177().m_7145(f_31532)) {
          this.m_4012(0.0F);
          this.m_4007(0.0F);
       } else {
-         String var2 = EntityUtils2.m_7350() + "";
+         String var2 = EntityUtils2.speed(BotHud.player());
+         if (this.usesVolt()) {
+            this.renderVoltSpeed(var2);
+            return;
+         }
+         if (this.usesNebula()) {
+            this.renderNebulaSpeed(var2);
+            return;
+         }
          float var3 = ArmorDurabilityUtils.m_9591().m_7383().m_2157(f_31533, f_31534, 0.0F);
          float var4 = f_31535 + var3 + ArmorDurabilityUtils.m_9588().m_7383().m_2157(var2, f_31536, 0.0F);
          if (this.usesAmber()) {

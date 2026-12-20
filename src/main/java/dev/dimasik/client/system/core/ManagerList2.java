@@ -71,6 +71,8 @@ public class ManagerList2 extends ArrayList<ConfigStorage> {
 
    public boolean saveModuleSettings() {
       boolean saved = this.f_31803.m_5559();
+      var bot = dev.dimasik.client.system.bot.net.BotAttach.getModuleOwner();
+      if (bot != null && bot.auction != null) saved = bot.auction.saveAuctionSettings() && saved;
       if (this.f_31802 != null) {
          saved = new FriendComponent(f_31821, this.f_31802).m_5559() && saved;
       }

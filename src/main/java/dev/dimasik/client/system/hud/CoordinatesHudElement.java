@@ -35,11 +35,19 @@ public class CoordinatesHudElement extends HudElement {
          this.m_4012(0.0F);
          this.m_4007(0.0F);
       } else {
-         int x = (int) f_11537.player.getX();
-         int y = (int) f_11537.player.getY();
-         int z = (int) f_11537.player.getZ();
+         int x = (int) BotHud.player().getX();
+         int y = (int) BotHud.player().getY();
+         int z = (int) BotHud.player().getZ();
          if (this.usesAmber()) {
             this.renderAmberCoordinates(x, y, z);
+            return;
+         }
+         if (this.usesVolt()) {
+            this.renderVoltCoordinates(x, y, z);
+            return;
+         }
+         if (this.usesNebula()) {
+            this.renderNebulaCoordinates(x, y, z);
             return;
          }
          String var2 = "X: " + x + "  Y: " + y + "  Z: " + z;
@@ -101,6 +109,76 @@ public class CoordinatesHudElement extends HudElement {
          }
       } finally {
          ArrowsUtils2.m_5193(font);
+         this.m_4005();
+      }
+   }
+
+   private void renderVoltCoordinates(int x, int y, int z) {
+      var font = ArmorDurabilityUtils.m_9588();
+      var icons = ArmorDurabilityUtils.m_9591();
+      String[] values = {Integer.toString(x), Integer.toString(y), Integer.toString(z)};
+      String[] axes = {"x", "y", "z"};
+      float iconWidth = AimbotComponent5.m_4847(icons, f_26025, 12);
+      float width = 18.0F + iconWidth;
+      for (int i = 0; i < axes.length; i++) {
+         width += AimbotComponent5.m_4847(font, axes[i], 11) + 4.0F + Math.max(22.0F, AimbotComponent5.m_4847(font, values[i], 13));
+         width += i < axes.length - 1 ? 9.0F : 0.0F;
+      }
+      float height = HudAppearance.VOLT_CHIP;
+      float left = this.m_3998();
+      float top = this.m_3993();
+      float center = top + height * 0.5F;
+      this.m_4012(width);
+      this.m_4007(height);
+      this.m_4013();
+      ArrowsUtils2.m_5201(font, icons);
+      try {
+         HudAppearance.drawVoltChip(left, top, width, height, 1.0F);
+         ArrowsUtils2.m_5186(icons, f_26025, left + 8.0F, HudAppearance.voltTextY(center, 12), 12, HudAppearance.VOLT_ACCENT);
+         float column = left + 14.0F + iconWidth;
+         for (int i = 0; i < axes.length; i++) {
+            ArrowsUtils2.m_5186(font, axes[i], column, HudAppearance.voltTextY(center, 11) + 0.5F, 11, HudAppearance.VOLT_MUTED);
+            column += AimbotComponent5.m_4847(font, axes[i], 11) + 4.0F;
+            ArrowsUtils2.m_5186(font, values[i], column, HudAppearance.voltTextY(center, 13), 13, HudAppearance.VOLT_TEXT);
+            column += Math.max(22.0F, AimbotComponent5.m_4847(font, values[i], 13)) + 9.0F;
+         }
+      } finally {
+         ArrowsUtils2.m_5193(font, icons);
+         this.m_4005();
+      }
+   }
+
+   private void renderNebulaCoordinates(int x, int y, int z) {
+      var font = ArmorDurabilityUtils.m_9588();
+      var icons = ArmorDurabilityUtils.m_9591();
+      String[] values = {Integer.toString(x), Integer.toString(y), Integer.toString(z)};
+      String[] axes = {"X", "Y", "Z"};
+      float[] slots = new float[axes.length];
+      float width = NebulaHud.CHIP + 2.0F + 8.0F;
+      for (int i = 0; i < axes.length; i++) {
+         slots[i] = AimbotComponent5.m_4847(font, axes[i], 10) + 4.0F + Math.max(24.0F, AimbotComponent5.m_4847(font, values[i], 13));
+         width += slots[i] + (i < axes.length - 1 ? 11.0F : 0.0F);
+      }
+      float left = this.m_3998();
+      float top = this.m_3993();
+      float center = top + NebulaHud.CHIP * 0.5F;
+      this.m_4012(width);
+      this.m_4007(NebulaHud.CHIP);
+      this.m_4013();
+      ArrowsUtils2.m_5201(font, icons);
+      try {
+         float column = NebulaHud.chip(left, top, width, f_26025) + 2.0F;
+         for (int i = 0; i < axes.length; i++) {
+            if (i > 0) {
+               ArrowsUtils2.m_5199(column - 6.0F, top + 8.0F, 1.0F, NebulaHud.CHIP - 16.0F, 0.0F, HudAppearance.NEBULA_TRACK);
+            }
+            ArrowsUtils2.m_5186(font, axes[i], column, NebulaHud.textY(center, 10) + 0.5F, 10, NebulaHud.rowTone(i, axes.length));
+            float valueX = column + AimbotComponent5.m_4847(font, axes[i], 10) + 4.0F;
+            ArrowsUtils2.m_5186(font, values[i], valueX, NebulaHud.textY(center, 13), 13, HudAppearance.NEBULA_TEXT);
+            column += slots[i] + 11.0F;
+         }
+      } finally {
+         ArrowsUtils2.m_5193(font, icons);
          this.m_4005();
       }
    }

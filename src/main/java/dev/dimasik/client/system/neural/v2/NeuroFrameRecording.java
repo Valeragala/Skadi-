@@ -8,11 +8,12 @@ import java.util.Locale;
 /** Separate, bounded recording parts. Each row ends with cumulative active nanoseconds in this part. */
 final class NeuroFrameRecording implements Closeable, Flushable {
     static final long TICK = 50_000_000L, PART = 120_000_000_000L;
-    private static final int MAGIC = 0x534E4652, VERSION = 3;
+    private static final int MAGIC = 0x534E4652, VERSION = 4, WITH_ATTACKS = 5;
     private static final int HEADER = 16, ROW = NeuroData.INPUTS * 4 + 17;
     record Info(long count, long nanos) {}
 
     private final Path directory;
+    private final boolean withAttacks;
     private int nextPart;
     private DataOutputStream output;
     private long openedAt, flushedAt, partNanos, count, nanos;
@@ -30,8 +31,9 @@ final class NeuroFrameRecording implements Closeable, Flushable {
         for (Path part : parts(directory)) {
             try (var file = new RandomAccessFile(part.toFile(), "r")) {
                 if (file.length() == 0) continue;
-                if (file.readInt() != MAGIC || file.readInt() != VERSION || file.readInt() != NeuroData.INPUTS
-                    || file.readInt() != NeuroData.OUTPUTS) throw new IOException("Несовместимый формат .frames: требуется NeuroV2 версии 3 и выбранный набор признаков: " + part);
+                int magic = file.readInt(), version = file.readInt();
+                if (magic != MAGIC || (version != VERSION && version != WITH_ATTACKS) || file.readInt() != NeuroData.INPUTS
+                    || file.readInt() != NeuroData.OUTPUTS) throw new IOException("Несовместимый формат .frames: " + part);
                 long rows = (file.length() - HEADER) / ROW;
                 if (rows == 0) continue;
                 file.seek(HEADER + rows * ROW - Long.BYTES);
@@ -46,6 +48,11 @@ final class NeuroFrameRecording implements Closeable, Flushable {
     }
 
     NeuroFrameRecording(Path legacy, Path directory) throws IOException {
+        this(legacy, directory, false);
+    }
+
+    NeuroFrameRecording(Path legacy, Path directory, boolean withAttacks) throws IOException {
+        this.withAttacks = withAttacks;
         this.directory = Files.createDirectories(directory);
         // Reopening a v2 recording recovers an incomplete last row left by the older recorder.
         if (Files.isRegularFile(legacy)) {
@@ -62,6 +69,10 @@ final class NeuroFrameRecording implements Closeable, Flushable {
     long nanos() { return nanos; }
 
     void append(NeuroData.Sample sample, long interval, long now) throws IOException {
+        append(sample, interval, now, false);
+    }
+
+    void append(NeuroData.Sample sample, long interval, long now, boolean attack) throws IOException {
         if (interval <= 0 || interval >= NeuroCaptureSequence.MAX_GAP_NANOS)
             throw new IllegalArgumentException("Invalid frame interval");
         if (nanos + interval > NeuroData.MAX_SAMPLES * TICK)
@@ -71,7 +82,7 @@ final class NeuroFrameRecording implements Closeable, Flushable {
             Path path = directory.resolve(String.format(Locale.ROOT, "part-%08d.frames", nextPart++));
             output = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(path, StandardOpenOption.CREATE_NEW)));
             output.writeInt(MAGIC);
-            output.writeInt(VERSION);
+            output.writeInt(withAttacks ? WITH_ATTACKS : VERSION);
             output.writeInt(NeuroData.INPUTS);
             output.writeInt(NeuroData.OUTPUTS);
             openedAt = flushedAt = now;
@@ -80,7 +91,8 @@ final class NeuroFrameRecording implements Closeable, Flushable {
         for (float feature : sample.input()) output.writeFloat(feature);
         output.writeFloat(sample.yaw());
         output.writeFloat(sample.pitch());
-        output.writeBoolean(partNanos == 0 || sample.sequenceStart());
+        int flags = partNanos == 0 || sample.sequenceStart() ? 1 : 0;
+        output.writeByte(flags | (withAttacks && attack ? 2 : 0));
         output.writeLong(partNanos + interval);
         partNanos += interval;
         count++;

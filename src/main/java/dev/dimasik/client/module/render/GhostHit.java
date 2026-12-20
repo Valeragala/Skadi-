@@ -1,5 +1,6 @@
 package dev.dimasik.client.module.render;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.IndexType;
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
@@ -468,7 +469,7 @@ public class GhostHit extends Module {
          if (var2 == 0) {
             var3.close();
          } else {
-            GpuBuffer var4 = null;
+            VisualUpload var4 = null;
 
             try {
                DrawState var5 = var3.drawState();
@@ -476,7 +477,7 @@ public class GhostHit extends Module {
                AutoStorageIndexBuffer var7 = RenderSystem.getSequentialBuffer(var5.primitiveTopology());
                GpuBuffer var8 = var7.getBuffer(var6);
                IndexType var9 = var7.type();
-               var4 = RenderSystem.getDevice().createBuffer(() -> f_32994, 32, var3.vertexBuffer());
+               var4 = VisualUpload.upload(() -> f_32994, 32, var3.vertexBuffer());
                RenderTarget var10 = f_11537.gameRenderer.mainRenderTarget();
                CommandEncoder var11 = RenderSystem.getDevice().createCommandEncoder();
                AbstractTexture var12 = f_11537.getTextureManager().getTexture(f_32848);

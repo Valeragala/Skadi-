@@ -1,5 +1,6 @@
 package dev.dimasik.client.system.graphics;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import dev.dimasik.client.system.combat.AimAssistEvent3;
 import dev.dimasik.client.system.ui.ThemeColorRole;
 import dev.dimasik.client.system.ui.ThemeEditor;
@@ -241,7 +242,7 @@ public final class ShaderComponent6 {
          if (var2 == 0) {
             var3.close();
          } else {
-            GpuBuffer var4 = null;
+            VisualUpload var4 = null;
 
             try {
                DrawState var5 = var3.drawState();
@@ -249,18 +250,18 @@ public final class ShaderComponent6 {
                AutoStorageIndexBuffer var7 = RenderSystem.getSequentialBuffer(var5.primitiveTopology());
                GpuBuffer var8 = var7.getBuffer(var6);
                IndexType var9 = var7.type();
-               var4 = RenderSystem.getDevice().createBuffer(() -> f_25603, 32, var3.vertexBuffer());
+               var4 = VisualUpload.upload(() -> f_25603, 32, var3.vertexBuffer());
                RenderTarget var10 = Minecraft.getInstance().gameRenderer.mainRenderTarget();
                this.m_7643(var10.width, var10.height);
                CommandEncoder var11 = RenderSystem.getDevice().createCommandEncoder();
                var11.clearColorTexture(this.f_25567.getColorTexture(), new Vector4f(0.0F));
                this.f_25567.copyDepthFrom(var10);
                AbstractTexture var12 = Minecraft.getInstance().getTextureManager().getTexture(f_25563);
-               this.m_7640(var11, this.f_25567, var4, var8, var9, var6, var12);
+               this.m_7640(var11, this.f_25567, var4.buffer(), var8, var9, var6, var12);
                ShaderSession2.m_8385(
                   this.f_25567, var10, ThemeEditor.m_3820(ThemeColorRole.MAIN), f_25597, f_25598, f_25599, true, 0.0F, 0, 0.0F
                );
-               this.m_7640(RenderSystem.getDevice().createCommandEncoder(), var10, var4, var8, var9, var6, var12);
+               this.m_7640(RenderSystem.getDevice().createCommandEncoder(), var10, var4.buffer(), var8, var9, var6, var12);
             } finally {
                if (var4 != null) {
                   var4.close();

@@ -1,5 +1,6 @@
 package dev.dimasik.client.module.render;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.IndexType;
 import com.mojang.blaze3d.PrimitiveTopology;
@@ -909,7 +910,7 @@ public class JumpCircle extends Module {
          if (var3 == 0) {
             var4.close();
          } else {
-            GpuBuffer var5 = null;
+            VisualUpload var5 = null;
 
             try {
                DrawState var6 = var4.drawState();
@@ -917,7 +918,7 @@ public class JumpCircle extends Module {
                AutoStorageIndexBuffer var8 = RenderSystem.getSequentialBuffer(var6.primitiveTopology());
                GpuBuffer var9 = var8.getBuffer(var7);
                IndexType var10 = var8.type();
-               var5 = RenderSystem.getDevice().createBuffer(() -> f_21572, 32, var4.vertexBuffer());
+               var5 = VisualUpload.upload(() -> f_21572, 32, var4.vertexBuffer());
                RenderTarget var11 = f_11537.gameRenderer.mainRenderTarget();
                CommandEncoder var12 = RenderSystem.getDevice().createCommandEncoder();
                AbstractTexture var13 = f_11537.getTextureManager().getTexture(var2);
@@ -1305,8 +1306,8 @@ public class JumpCircle extends Module {
                   var44.close();
                } else {
                   RenderPass var45 = null;
-                  GpuBuffer var12 = null;
-                  GpuBuffer var46 = null;
+                  VisualUpload var12 = null;
+                  VisualUpload var46 = null;
 
                   try {
                      RenderTarget var47 = f_11537.gameRenderer.mainRenderTarget();
@@ -1322,7 +1323,7 @@ public class JumpCircle extends Module {
                      AutoStorageIndexBuffer var55 = RenderSystem.getSequentialBuffer(var53.primitiveTopology());
                      GpuBuffer var56 = var55.getBuffer(var54);
                      IndexType var57 = var55.type();
-                     var12 = RenderSystem.getDevice().createBuffer(() -> f_21570, 32, var44.vertexBuffer());
+                     var12 = VisualUpload.upload(() -> f_21570, 32, var44.vertexBuffer());
                      if (var6) {
                         TextureTarget var58 = this.m_6920(var47);
                         var48.copyTextureToTexture(var47.getColorTexture(), var58.getColorTexture(), 0, 0, 0, 0, 0, var47.width, var47.height);
@@ -1336,7 +1337,7 @@ public class JumpCircle extends Module {
                               .putVec2(var51, var52)
                               .align(16)
                               .get();
-                           var46 = RenderSystem.getDevice().createBuffer(() -> f_21569, 128, var62);
+                           var46 = VisualUpload.upload(() -> f_21569, 128, var62);
                         } catch (Throwable var42) {
                            if (var59 != null) {
                               try {
@@ -1360,7 +1361,7 @@ public class JumpCircle extends Module {
                         try {
                            RenderSystem.bindDefaultUniforms(var60);
                            var60.bindTexture(f_21343, var58.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-                           var60.setUniform(f_21344, var46);
+                           var60.setUniform(f_21344, var46.buffer());
                            var60.setPipeline(this.f_21074);
                            var60.setVertexBuffer(0, var12.slice());
                            var60.setIndexBuffer(var56, var57);
@@ -1667,7 +1668,6 @@ public class JumpCircle extends Module {
          int var11 = var10 ? this.m_6899(0) : 0;
          this.m_6828(var3.width, var3.height);
          CommandEncoder var12 = RenderSystem.getDevice().createCommandEncoder();
-         var12.copyTextureToTexture(var3.getColorTexture(), this.f_21086.getColorTexture(), 0, 0, 0, 0, 0, var3.width, var3.height);
          MemoryStack var13 = MemoryStack.stackPush();
 
          label152: {
@@ -1723,6 +1723,7 @@ public class JumpCircle extends Module {
                   break label152;
                }
 
+               var12.copyTextureToTexture(var3.getColorTexture(), this.f_21086.getColorTexture(), 0, 0, 0, 0, 0, var3.width, var3.height);
                var14.putVec4(var15, var8, (float)(var5 % f_21523) / f_21524, this.f_21054.m_8768() ? f_21525 * this.f_21055.m_8768() : 0.0F);
                var14.putVec4(
                   Mth.clamp(this.f_21061.m_8768() / f_21526, 0.0F, 1.0F), Mth.clamp(1.0F + this.f_21053.m_8768(), 0.0F, 2.0F), var9 ? 1.0F : 0.0F, f_21527
@@ -1746,7 +1747,7 @@ public class JumpCircle extends Module {
                }
 
                ByteBuffer var39 = var14.get();
-               GpuBuffer var42 = RenderSystem.getDevice().createBuffer(() -> f_21560, 128, var39);
+               VisualUpload var42 = VisualUpload.upload(() -> f_21560, 128, var39);
 
                try {
                   RenderPass var43 = var12.createRenderPass(() -> f_21559, var3.getColorTextureView(), Optional.empty());
@@ -1755,7 +1756,7 @@ public class JumpCircle extends Module {
                      var43.setPipeline(this.f_21078);
                      var43.bindTexture(f_21536, this.f_21086.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
                      var43.bindTexture(f_21537, var3.getDepthTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-                     var43.setUniform(f_21538, var42);
+                     var43.setUniform(f_21538, var42.buffer());
                      var43.draw(3, 1, 0, 0);
                   } catch (Throwable var34) {
                      if (var43 != null) {
@@ -2109,7 +2110,7 @@ public class JumpCircle extends Module {
          if (var2 == 0) {
             var3.close();
          } else {
-            GpuBuffer var4 = null;
+            VisualUpload var4 = null;
 
             try {
                DrawState var5 = var3.drawState();
@@ -2117,7 +2118,7 @@ public class JumpCircle extends Module {
                AutoStorageIndexBuffer var7 = RenderSystem.getSequentialBuffer(var5.primitiveTopology());
                GpuBuffer var8 = var7.getBuffer(var6);
                IndexType var9 = var7.type();
-               var4 = RenderSystem.getDevice().createBuffer(() -> f_21563, 32, var3.vertexBuffer());
+               var4 = VisualUpload.upload(() -> f_21563, 32, var3.vertexBuffer());
                RenderTarget var10 = f_11537.gameRenderer.mainRenderTarget();
                CommandEncoder var11 = RenderSystem.getDevice().createCommandEncoder();
                AbstractTexture var12 = this.f_21084 != null ? this.f_21084 : f_11537.getTextureManager().getTexture(f_21025);
@@ -2335,7 +2336,7 @@ public class JumpCircle extends Module {
          if (var2 == 0) {
             var4.close();
          } else {
-            GpuBuffer var5 = null;
+            VisualUpload var5 = null;
 
             try {
                DrawState var6 = var4.drawState();
@@ -2343,7 +2344,7 @@ public class JumpCircle extends Module {
                AutoStorageIndexBuffer var8 = RenderSystem.getSequentialBuffer(var6.primitiveTopology());
                GpuBuffer var9 = var8.getBuffer(var7);
                IndexType var10 = var8.type();
-               var5 = RenderSystem.getDevice().createBuffer(() -> f_21565, 32, var4.vertexBuffer());
+               var5 = VisualUpload.upload(() -> f_21565, 32, var4.vertexBuffer());
                RenderTarget var11 = f_11537.gameRenderer.mainRenderTarget();
                CommandEncoder var12 = RenderSystem.getDevice().createCommandEncoder();
                RenderPass var13 = var12.createRenderPass(

@@ -1,5 +1,13 @@
 package dev.dimasik.client.module.render;
 
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.Level;
+import net.minecraft.core.SectionPos;
+import java.util.Set;
+import java.util.HashSet;
+import dev.dimasik.client.system.render.ViewCull;
+import dev.dimasik.client.module.misc.Optimization;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.dimasik.client.DimasikClient;
@@ -90,8 +98,116 @@ public final class BlockESP extends Module {
    private static final int f_4554 = Integer.MIN_VALUE;
    private static final int f_4555 = Integer.MIN_VALUE;
 
+   /** Borders are thinner than half a pixel from here on. */
+   private static final double BORDER_DISTANCE_SQR = 24.0 * 24.0;
+   private static final int FAST_BUDGET = 30000;
+   private static final int[][] FACE_OFFSETS = {{0, -1, 0}, {0, 1, 0}, {-1, 0, 0}, {1, 0, 0}, {0, 0, -1}, {0, 0, 1}};
+   private final List<CachedBox> cachedBoxes = new ArrayList<>();
+   private final ViewCull viewCull = new ViewCull();
+   private boolean boxesDirty = true;
+
+   private record CachedBox(AABB box, Vec3 center, double radius, int color, int faces) {}
+
+   /** Found blocks are checked once a tick, so drawing only walks ready boxes. */
+   private void removeStaleBlocks() {
+      BlockPos center = f_11537.player.blockPosition();
+      int radius = this.f_4522.m_8768().intValue();
+      if (this.f_4523.entrySet().removeIf(entry -> {
+         BlockPos pos = entry.getKey();
+         return Math.abs(pos.getX() - center.getX()) > radius
+            || Math.abs(pos.getY() - center.getY()) > radius
+            || Math.abs(pos.getZ() - center.getZ()) > radius
+            || !entry.getValue().equals(this.f_4524.get(f_11537.level.getBlockState(pos).getBlock()));
+      })) {
+         this.boxesDirty = true;
+      }
+   }
+
+   private void rebuildBoxes() {
+      this.boxesDirty = false;
+      this.cachedBoxes.clear();
+      Map<BlockPos, AABB> shapes = new HashMap<>();
+      Set<BlockPos> cubes = new HashSet<>();
+      for (BlockPos pos : this.f_4523.keySet()) {
+         VoxelShape shape = f_11537.level.getBlockState(pos).getShape(f_11537.level, pos);
+         AABB bounds = shape.isEmpty() ? new AABB(0.0, 0.0, 0.0, 1.0, 1.0, 1.0) : shape.bounds();
+         if (bounds.minX <= 0.0 && bounds.minY <= 0.0 && bounds.minZ <= 0.0 && bounds.maxX >= 1.0 && bounds.maxY >= 1.0 && bounds.maxZ >= 1.0) {
+            cubes.add(pos);
+         }
+
+         shapes.put(pos, bounds.move(pos.getX(), pos.getY(), pos.getZ()).inflate(f_4545));
+      }
+
+      MutableBlockPos neighbor = new MutableBlockPos();
+      for (Entry<BlockPos, Integer> entry : this.f_4523.entrySet()) {
+         BlockPos pos = entry.getKey();
+         int faces = BoxHighlightRenderer.ALL_FACES;
+         if (cubes.contains(pos)) {
+            for (int side = 0; side < FACE_OFFSETS.length; side++) {
+               int[] offset = FACE_OFFSETS[side];
+               neighbor.set(pos.getX() + offset[0], pos.getY() + offset[1], pos.getZ() + offset[2]);
+               // A face between two blocks of one vein is inside the highlight.
+               if (entry.getValue().equals(this.f_4523.get(neighbor)) && cubes.contains(neighbor)) {
+                  faces &= ~(1 << side);
+               }
+            }
+         }
+
+         AABB box = shapes.get(pos);
+         double radius = 0.5 * Math.sqrt(box.getXsize() * box.getXsize() + box.getYsize() * box.getYsize() + box.getZsize() * box.getZsize());
+         this.cachedBoxes.add(new CachedBox(box, box.getCenter(), radius, f_4544 | entry.getValue(), faces));
+      }
+   }
+
+   private void drawCachedBoxes(AimAssistEvent3 event, VertexConsumer vertices, Vec3 camera, List<TracerTarget> tracerTargets) {
+      if (this.boxesDirty) {
+         this.rebuildBoxes();
+      }
+
+      this.viewCull.update(event, true);
+      double seconds = System.nanoTime() * 1.0E-9;
+      for (CachedBox cached : this.cachedBoxes) {
+         Vec3 center = cached.center();
+         double x = center.x - camera.x;
+         double y = center.y - camera.y;
+         double z = center.z - camera.z;
+         if (cached.faces() != 0 && this.viewCull.sphere(x, y, z, cached.radius())) {
+            boolean borders = x * x + y * y + z * z < BORDER_DISTANCE_SQR;
+            BoxHighlightRenderer.drawWildStyle(event.m_5006(), vertices, camera, cached.box(), cached.color(), seconds, cached.faces(), borders);
+         }
+
+         if (tracerTargets != null) tracerTargets.add(new TracerTarget(center, cached.color()));
+      }
+   }
+
+   /** Walks whole runs inside a chunk section and skips sections without a single wanted block. */
+   private int scanRun(BlockESP.brB0V8gxekb7i1CY scan) {
+      int plane = scan.f_4514 * scan.f_4515;
+      int index = scan.f_4519;
+      int offset = index % scan.f_4515;
+      int x = scan.f_4510 + index / plane;
+      int y = scan.f_4511 + index % plane / scan.f_4515;
+      int z = scan.f_4512 + offset;
+      int run = Math.min(16 - (z & 15), scan.f_4515 - offset);
+      scan.f_4519 += run;
+      LevelChunkSection section = scan.section(f_11537.level, x, y, z, this.f_4524);
+      if (section == null) {
+         return 1;
+      }
+
+      for (int end = z + run; z < end; z++) {
+         Integer color = this.f_4524.get(section.getBlockState(x & 15, y & 15, z & 15).getBlock());
+         if (color != null && !color.equals(this.f_4523.put(new BlockPos(x, y, z), color))) {
+            this.boxesDirty = true;
+         }
+      }
+
+      return run;
+   }
+
    private void m_1908() {
-      int budget = f_4543;
+      boolean fast = Optimization.fastBlockEsp();
+      int budget = fast ? FAST_BUDGET : f_4543;
       MutableBlockPos pos = new MutableBlockPos();
       while (budget > 0) {
          if (this.chunkScan == null && !this.pendingChunks.isEmpty()) {
@@ -112,12 +228,16 @@ public final class BlockESP extends Module {
          }
          BlockESP.brB0V8gxekb7i1CY scan = this.chunkScan != null ? this.chunkScan : this.f_4528;
          if (scan == null) break;
-         int index = scan.f_4519++;
-         int plane = scan.f_4514 * scan.f_4515;
-         pos.set(scan.f_4510 + index / plane, scan.f_4511 + (index % plane) / scan.f_4515,
-            scan.f_4512 + index % scan.f_4515);
-         this.updatePosition(pos);
-         budget--;
+         if (fast) {
+            budget -= this.scanRun(scan);
+         } else {
+            int index = scan.f_4519++;
+            int plane = scan.f_4514 * scan.f_4515;
+            pos.set(scan.f_4510 + index / plane, scan.f_4511 + (index % plane) / scan.f_4515,
+               scan.f_4512 + index % scan.f_4515);
+            this.updatePosition(pos);
+            budget--;
+         }
          if (scan.f_4519 >= scan.f_4516) {
             if (scan == this.chunkScan) this.chunkScan = null;
             else this.f_4528 = null;
@@ -140,8 +260,8 @@ public final class BlockESP extends Module {
          && Math.abs(pos.getY() - center.getY()) <= radius
          && Math.abs(pos.getZ() - center.getZ()) <= radius
          ? this.f_4524.get(f_11537.level.getBlockState(pos).getBlock()) : null;
-      if (color == null) this.f_4523.remove(pos);
-      else this.f_4523.put(pos.immutable(), color);
+      if (color == null) this.boxesDirty |= this.f_4523.remove(pos) != null;
+      else this.boxesDirty |= !color.equals(this.f_4523.put(pos.immutable(), color));
    }
 
    private record ChunkToScan(int x, int z) {}
@@ -277,6 +397,7 @@ public final class BlockESP extends Module {
 
       this.f_4523.entrySet().removeIf(entry -> !entry.getValue().equals(
          this.f_4524.get(f_11537.level.getBlockState(entry.getKey()).getBlock())));
+      this.boxesDirty = true;
       if (this.f_4524.isEmpty()) {
          this.f_4523.clear();
          this.f_4528 = null;
@@ -296,7 +417,12 @@ public final class BlockESP extends Module {
             VertexConsumer var2 = var1.m_5008().m_881(AimAssistComponent.f_3818);
             Vec3 var3 = var1.m_5010();
             List<TracerTarget> tracerTargets = this.tracerSetting.m_8768() ? new ArrayList<>() : null;
-            this.m_1917(var1, var2, var3, tracerTargets);
+            if (Optimization.fastBlockEsp()) {
+               this.drawCachedBoxes(var1, var2, var3, tracerTargets);
+            } else {
+               this.boxesDirty = true;
+               this.m_1917(var1, var2, var3, tracerTargets);
+            }
             this.m_1913(var1, var2, var3);
             if (tracerTargets != null && !tracerTargets.isEmpty()) {
                this.renderTracers(var1, var3, tracerTargets);
@@ -307,6 +433,8 @@ public final class BlockESP extends Module {
 
    private void m_1912() {
       this.f_4523.clear();
+      this.cachedBoxes.clear();
+      this.boxesDirty = true;
       this.f_4524.clear();
       this.f_4525.clear();
       this.m_1909();
@@ -367,6 +495,10 @@ public final class BlockESP extends Module {
             } else if (update.attempts() < 40) {
                this.pendingUpdates.add(new BlockUpdate(update.pos(), update.state(), update.attempts() + 1));
             }
+         }
+
+         if (Optimization.fastBlockEsp()) {
+            this.removeStaleBlocks();
          }
       } else {
          this.m_1912();
@@ -434,6 +566,28 @@ public final class BlockESP extends Module {
       public final int f_4515;
       public final int f_4516;
       public int f_4519;
+      private final Map<Long, LevelChunkSection> sections = new HashMap<>();
+      private long sectionKey = Long.MIN_VALUE;
+      private LevelChunkSection section;
+
+      /** The section of a block, or null when it has none of the targets. */
+      public LevelChunkSection section(Level level, int x, int y, int z, Map<Block, Integer> targets) {
+         long key = SectionPos.asLong(x >> 4, y >> 4, z >> 4);
+         if (key != this.sectionKey) {
+            this.sectionKey = key;
+            if (this.sections.containsKey(key)) {
+               this.section = this.sections.get(key);
+            } else {
+               LevelChunk chunk = level.getChunk(x >> 4, z >> 4);
+               int at = chunk.getSectionIndex(y);
+               LevelChunkSection found = at >= 0 && at < chunk.getSectionsCount() ? chunk.getSection(at) : null;
+               this.section = found != null && !found.hasOnlyAir() && found.maybeHas(state -> targets.containsKey(state.getBlock())) ? found : null;
+               this.sections.put(key, this.section);
+            }
+         }
+
+         return this.section;
+      }
 
       public brB0V8gxekb7i1CY(int var1, int var2, int var3, int var4, int var5, int var6) {
          this.f_4510 = var1;

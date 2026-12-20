@@ -1,44 +1,28 @@
 package dev.dimasik.client.module.autobuy;
 
-import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.player.Player;
 
-/** Small periodic look movement shared by buying and price parsing. */
+/** Small periodic movement shared by buying and price parsing. */
 final class AutoBuyAntiAfk {
     private static final long INTERVAL_MS = 20_000L;
-    private static final long TURN_MS = 2_000L;
-    private static final float AMPLITUDE = 10.0F;
-    private long nextTurn;
-    private long turnStarted;
-    private float previousOffset;
-    private int direction = 1;
-    private LocalPlayer player;
+    private long nextJump;
+    private Player player;
 
-    void tick(LocalPlayer current, boolean active, long now) {
+    void tick(Player current, boolean active, long now) {
         if (!active || current == null) { reset(); return; }
         if (player != current) {
             reset();
             player = current;
-            nextTurn = now + INTERVAL_MS;
+            nextJump = now + INTERVAL_MS;
         }
-        if (turnStarted == 0) {
-            if (now < nextTurn) return;
-            turnStarted = now;
-            previousOffset = 0;
-        }
-        float progress = Math.clamp((float)(now - turnStarted) / TURN_MS, 0.0F, 1.0F);
-        float offset = (float)Math.sin(progress * Math.PI) * AMPLITUDE * direction;
-        current.setYRot(current.getYRot() + offset - previousOffset);
-        previousOffset = offset;
-        if (progress >= 1.0F) {
-            turnStarted = 0;
-            previousOffset = 0;
-            direction = -direction;
-            nextTurn = now + INTERVAL_MS;
-        }
+        if (now < nextJump) return;
+        // Only a jump: no head turn or hand swing. Disabled for the SpookyTime catalog.
+        if (current.onGround()) current.jumpFromGround();
+        nextJump = now + INTERVAL_MS;
     }
+
     void reset() {
         player = null;
-        nextTurn = turnStarted = 0;
-        previousOffset = 0;
+        nextJump = 0;
     }
 }

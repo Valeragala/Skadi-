@@ -53,7 +53,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector2f;
 import org.joml.Vector4f;
 
-public class Screen_8 extends Screen implements MinecraftContext {
+public class Screen_8 extends Screen implements MinecraftContext, ClickGuiHost {
    public static final float f_29336 = 800.0F;
    public static final float f_29337 = 504.0F;
    private static final float f_29338 = 74.0F;
@@ -71,6 +71,8 @@ public class Screen_8 extends Screen implements MinecraftContext {
    private final CopyOnWriteArrayList<ScreenComponent2> f_29350 = new CopyOnWriteArrayList<>();
    private final ArrayList<ScreenComponent10> f_29351 = new ArrayList<>();
    private final GuiRenderer3 f_29352 = new GuiRenderer3(this);
+   private final BotsPanel botsPanel;
+   private final BaseFinderPanel baseFinderPanel;
    private final CosmeticComponent f_29353 = new CosmeticComponent(this);
    private final ThemeEditor f_29354 = new ThemeEditor(this);
    private final ScreenComponent6 f_29355 = new ScreenComponent6(this);
@@ -268,10 +270,10 @@ public class Screen_8 extends Screen implements MinecraftContext {
    private static final float f_29547 = 20.0F;
    private static final float f_29548 = 0.99F;
    private static final float f_29549 = 20.0F;
-   private static final float f_29550 = 180.0F;
+   private static final float f_29550 = 168.0F;
    private static final float f_29551 = 40.0F;
    private static final float f_29552 = 20.0F;
-   private static final float f_29553 = 283.0F;
+   private static final float f_29553 = 259.0F;
    private static final float f_29554 = 40.0F;
    private static final float f_29555 = 0.01F;
    private static final float f_29556 = 20.0F;
@@ -285,11 +287,11 @@ public class Screen_8 extends Screen implements MinecraftContext {
    private static final String f_29564 = "ОБЩЕЕ";
    private static final String f_29565 = "COMMON";
    private static final float f_29566 = 24.0F;
-   private static final float f_29567 = 180.0F;
+   private static final float f_29567 = f_29550;
    private static final String f_29568 = "ПРОЧЕЕ";
    private static final String f_29569 = "OTHER";
    private static final float f_29570 = 24.0F;
-   private static final float f_29571 = 283.0F;
+   private static final float f_29571 = f_29553;
    private static final float f_29572 = 14.0F;
    private static final float f_29573 = 30.0F;
    private static final float f_29574 = 8.0F;
@@ -516,11 +518,11 @@ public class Screen_8 extends Screen implements MinecraftContext {
    private static final float f_29795 = 74.0F;
    private static final float f_29796 = 97.0F;
    private static final float f_29797 = 132.0F;
-   private static final float f_29798 = 200.0F;
-   private static final float f_29799 = 235.0F;
-   private static final float f_29800 = 303.0F;
-   private static final float f_29801 = 338.0F;
-   private static final float f_29802 = 373.0F;
+   private static final float f_29798 = f_29567 + 20.0F;
+   private static final float f_29799 = f_29798 + 35.0F;
+   private static final float f_29800 = f_29571 + 20.0F;
+   private static final float f_29801 = f_29800 + 35.0F;
+   private static final float f_29802 = f_29801 + 35.0F;
    private static final double f_29803 = 1.0E9;
    private static final double f_29804 = 0.045;
    private static final double f_29805 = 0.32;
@@ -684,7 +686,8 @@ public class Screen_8 extends Screen implements MinecraftContext {
             }
 
             this.f_29385 = this.f_29383;
-            boolean var14 = !this.f_29416 && (this.f_29415 == Category.AUTOBUY || this.f_29415 == Category.COSMETICS || this.f_29415 == Category.THEMES);
+            boolean var14 = !this.f_29416 && (this.f_29415 == Category.AUTOBUY || this.f_29415 == Category.COSMETICS
+               || this.f_29415 == Category.THEMES || this.f_29415 == Category.BOTS || this.f_29415 == Category.BASE_FINDER);
             if (!var14) {
                AimbotComponent5.m_4822(this.getModuleViewportX(), this.f_29378 + f_29460, this.getModuleViewportWidth(), this.getModuleViewportHeight());
             }
@@ -700,6 +703,13 @@ public class Screen_8 extends Screen implements MinecraftContext {
             } else if (!this.f_29416 && this.f_29415 == Category.COSMETICS) {
                this.f_29353.m_2199(this.f_29392, this.f_29381, this.f_29382, this.f_29383);
                this.f_29386 = this.f_29353.m_2194();
+            } else if (!this.f_29416 && this.f_29415 == Category.BOTS) {
+               AimbotComponent5.m_4822(this.getModuleViewportX(), this.f_29378 + 74.0F, this.getModuleViewportWidth(), this.getModuleViewportHeight());
+               this.f_29386 = this.botsPanel.render(this.getModuleViewportX() + 10.0F, this.f_29378 + 74.0F, this.getModuleViewportWidth() - 24.0F, this.getModuleViewportHeight(), this.f_29383);
+               AimbotComponent5.m_4830();
+            } else if (!this.f_29416 && this.f_29415 == Category.BASE_FINDER) {
+               this.f_29386 = this.baseFinderPanel.render(this.getModuleViewportX() + 10, this.getModuleViewportY(),
+                  this.getModuleViewportWidth() - 24, this.getModuleViewportHeight(), this.f_29383, this.f_29381, this.f_29382);
             } else if (!this.f_29416 && this.f_29415 == Category.THEMES) {
                this.f_29354.m_3829(this.f_29392, this.f_29381, this.f_29382, this.f_29383);
                this.f_29386 = this.f_29354.m_3841();
@@ -849,6 +859,7 @@ public class Screen_8 extends Screen implements MinecraftContext {
                this.renderSearch();
             }
 
+            this.botsPanel.preview().render(this.f_29392, this.f_29377 + this.f_29379, this.f_29378, this.f_29380, this.f_29375);
             AimbotComponent5.m_4844();
             AimAssistUtils2.m_2694(this.f_29377 - this.guiLeftInset(), this.f_29378, this.totalGuiWidth(), this.f_29380, var7);
             this.f_29377 = var43;
@@ -1336,6 +1347,8 @@ public class Screen_8 extends Screen implements MinecraftContext {
          case COSMETICS -> this.f_29353.isSearchFocused();
          case AUTOBUY -> this.f_29399 || this.f_29352.isEditingText();
          case THEMES -> this.f_29399 || this.f_29354.m_3817() || this.f_29354.m_3809();
+         case BOTS -> this.f_29399 || this.botsPanel.isEditing();
+         case BASE_FINDER -> this.f_29399 || this.baseFinderPanel.isEditing();
          default -> this.f_29399;
       };
    }
@@ -1396,15 +1409,7 @@ public class Screen_8 extends Screen implements MinecraftContext {
       float var1 = Math.min(
          (f_11537.getWindow().getScreenWidth() - f_29784) / this.totalGuiWidth(), (f_11537.getWindow().getScreenHeight() - f_29785) / this.f_29380
       );
-      float scale = Math.max(f_29786, Math.min(ClickGuiComponent.m_5487(), var1));
-      if (this.isTargetSelfPreviewActive()) {
-         scale = Math.min(scale, f_11537.getWindow().getScreenWidth() * 0.36F / this.totalGuiWidth());
-      }
-      return scale;
-   }
-
-   private boolean isTargetSelfPreviewActive() {
-      return DimasikClient.m_9057().m_9049().m_2801().getTargetESP().isSelfPreviewActive();
+      return Math.max(f_29786, Math.min(ClickGuiComponent.m_5487(), var1));
    }
 
    protected void extractBlurredBackground(GuiGraphicsExtractor var1) {
@@ -1441,6 +1446,12 @@ public class Screen_8 extends Screen implements MinecraftContext {
 
    public void extractRenderState(GuiGraphicsExtractor var1, int var2, int var3, float var4) {
       this.f_29392 = var1;
+      if (this.f_29375) {
+         // До первой отрисовки меню: мир бота рендерится в свою текстуру отдельными проходами.
+         boolean editor = this.f_29361.m_1957();
+         this.botsPanel.preview().beginFrame(!this.f_29416 && this.f_29415 == Category.BOTS && !editor,
+            this.f_29415 == Category.COSMETICS || editor);
+      }
       this.updateCoordinates();
       Vector2f var5 = this.toGuiPosition(var2, var3);
       this.f_29381 = var5.x;
@@ -1467,6 +1478,9 @@ public class Screen_8 extends Screen implements MinecraftContext {
       if (this.f_29415 == Category.COSMETICS) {
          return this.f_29353.m_2221(var1.key(), var1.modifiers()) ? true : super.keyPressed(var1);
       }
+
+      if (!this.f_29416 && this.f_29415 == Category.BOTS && this.botsPanel.key(var1.key(), var1.modifiers())) return true;
+      if (!this.f_29416 && !this.f_29399 && this.f_29415 == Category.BASE_FINDER && this.baseFinderPanel.key(var1.key(), var1.modifiers())) return true;
 
       if (this.f_29415 == Category.AUTOBUY && this.f_29352.m_8100(var1.key())) {
          return true;
@@ -1620,6 +1634,10 @@ public class Screen_8 extends Screen implements MinecraftContext {
          return true;
       }
 
+      if (this.f_29375 && this.botsPanel.preview().click(var3.x, var3.y, var1.button())) {
+         return true;
+      }
+
       if (this.f_29361.m_1957()) {
          this.f_29387 = false;
          if (var1.button() == 0) {
@@ -1664,10 +1682,17 @@ public class Screen_8 extends Screen implements MinecraftContext {
             && var1.button() == 0
             && AimAssistUtils2.m_2697(var3.x, var3.y, this.searchX(), this.f_29378 + f_29507, this.getSearchWidth(), f_29508)) {
             this.clearFocusedModule();
+            this.botsPanel.clearFocus();
+            this.baseFinderPanel.clearFocus();
             this.f_29399 = true;
             this.f_29400 = false;
             return true;
          }
+
+         if (!this.f_29416 && this.f_29415 == Category.BOTS && this.isModuleViewportHovered(var3.x, var3.y)
+               && this.botsPanel.click(var3.x, var3.y, var1.button())) return true;
+         if (!this.f_29416 && this.f_29415 == Category.BASE_FINDER && this.isModuleViewportHovered(var3.x, var3.y)
+               && this.baseFinderPanel.click(var3.x, var3.y, var1.button())) return true;
 
          for (ScreenComponent10 var6 : this.f_29351) {
             if (this.visibleInCurrentView(var6) && var6.m_2334(var3.x, var3.y, var1.button())) {
@@ -2133,6 +2158,10 @@ public class Screen_8 extends Screen implements MinecraftContext {
       return this.f_29356.m_8042();
    }
 
+   public float getTextScale() {
+      return this.getInterfaceScale();
+   }
+
    public float getGuiAlpha() {
       return Math.clamp(this.f_29363.m_845(), 0.0F, 1.0F);
    }
@@ -2153,6 +2182,9 @@ public class Screen_8 extends Screen implements MinecraftContext {
       if (this.f_29361.m_1957()) {
          return this.f_29361.m_1954(var1.codepointAsString(), var1.codepoint(), ScreenUtils.m_1179());
       }
+
+      if (!this.f_29416 && this.f_29415 == Category.BOTS && this.botsPanel.character(var1.codepointAsString(), var1.codepoint())) return true;
+      if (!this.f_29416 && !this.f_29399 && this.f_29415 == Category.BASE_FINDER && this.baseFinderPanel.character(var1.codepointAsString(), var1.codepoint())) return true;
 
       if (this.f_29415 != Category.COSMETICS) {
          if (this.f_29415 == Category.AUTOBUY && this.f_29352.m_8094(var1.codepointAsString())) {
@@ -2295,7 +2327,13 @@ public class Screen_8 extends Screen implements MinecraftContext {
    }
 
    private float totalGuiWidth() {
-      return this.f_29379 + this.guiLeftInset() * (this.f_29415 == Category.COSMETICS ? 2.0F : 1.0F);
+      return this.f_29379 + this.guiLeftInset() * (this.f_29415 == Category.COSMETICS ? 2.0F : 1.0F) + this.botsPanel.previewSpace();
+   }
+
+   @Override
+   public void removed() {
+      this.botsPanel.preview().release();
+      super.removed();
    }
 
    public void onClose() {
@@ -2309,6 +2347,7 @@ public class Screen_8 extends Screen implements MinecraftContext {
       this.f_29353.m_2192();
       this.saveCategoryScroll();
       this.f_29375 = false;
+      dev.dimasik.client.system.graphics.skadi.TargetEspPreview.get().close();
    }
 
    public float getGuiY() {
@@ -2347,9 +2386,11 @@ public class Screen_8 extends Screen implements MinecraftContext {
       this.f_29417 = new BoundedAnimation(0.0F, f_29426, ArrowsUtils.f_19100);
       this.f_29418 = this::renders;
       this.f_29374.putAll(f_29349);
+      this.botsPanel = new BotsPanel(DimasikClient.m_9057().m_9049().m_2801().getBots(), this::resetGuiScroll);
+      this.baseFinderPanel = new BaseFinderPanel(DimasikClient.m_9057().m_9049().m_2801().getBaseFinder(), this);
 
       for (Module var2 : DimasikClient.m_9057().m_9049().m_2801()) {
-         this.f_29351.add(new ScreenComponent10(var2, this));
+         if (!(var2 instanceof dev.dimasik.client.module.misc.Bots)) this.f_29351.add(new ScreenComponent10(var2, this));
       }
 
       DimasikClient.m_9057().m_9051().m_9713(this);
@@ -2385,9 +2426,13 @@ public class Screen_8 extends Screen implements MinecraftContext {
       return this.getSidebarWidth() - f_29499;
    }
 
+   public void openStyleMenu() {
+      if (!this.f_29355.m_7780()) this.f_29355.m_7803();
+   }
+
    public void renderBackdrop(int var1, int var2, float var3) {
       ClickGui var4 = DimasikClient.m_9057().m_9049().m_2801().m_3442();
-      if (!this.isTargetSelfPreviewActive() && var4.m_8276() && ClickGuiComponent.m_5485() == 2) {
+      if (var4.m_8276() && ClickGuiComponent.m_5485() == 2) {
          this.f_29362
             .m_8324(
                var1 * f_11537.getWindow().getGuiScale(),
@@ -2585,11 +2630,6 @@ public class Screen_8 extends Screen implements MinecraftContext {
       this.f_29380 = this.f_29356.m_8040();
       this.f_29377 = f_11537.getWindow().getScreenWidth() / 2.0F - this.totalGuiWidth() / 2.0F + this.guiLeftInset();
       this.f_29378 = f_11537.getWindow().getScreenHeight() / 2.0F - this.f_29380 / 2.0F;
-      if (this.isTargetSelfPreviewActive()) {
-         float screenWidth = f_11537.getWindow().getScreenWidth();
-         float guiCenter = screenWidth * 0.98F - this.totalGuiWidth() * this.getInterfaceScale() / 2.0F;
-         this.f_29377 = guiCenter - this.totalGuiWidth() / 2.0F + this.guiLeftInset();
-      }
    }
 
    private float categoryButtonY(Category var1) {
@@ -2601,6 +2641,8 @@ public class Screen_8 extends Screen implements MinecraftContext {
          case AUTOBUY -> f_29800;
          case COSMETICS -> f_29801;
          case THEMES -> f_29802;
+         case BOTS -> f_29802 + 35.0F;
+         case BASE_FINDER -> f_29802 + 70.0F;
       };
    }
 
@@ -2620,10 +2662,20 @@ public class Screen_8 extends Screen implements MinecraftContext {
       this.selectCategory(Category.AUTOBUY);
    }
 
+   @Override
+   public void openBaseFinder() {
+      this.closeSearch();
+      this.f_29416 = false;
+      this.selectCategory(Category.BASE_FINDER);
+      this.resetGuiScroll();
+   }
+
    private void selectCategory(Category var1) {
       if (this.f_29415 != var1) {
          ClientSounds.m_9462(ClientSounds.KG2FYhAQHwVAXDJG.TAB, (float)var1.ordinal() / Math.max(1, Category.values().length - 1));
          this.saveCategoryScroll();
+         this.botsPanel.clearFocus();
+         this.baseFinderPanel.clearFocus();
          this.f_29415 = var1;
          this.f_29416 = false;
          f_29348 = var1 == Category.COSMETICS ? Category.COMBAT : var1;

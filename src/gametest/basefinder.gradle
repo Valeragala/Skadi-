@@ -1,0 +1,10 @@
+// ./gradlew -PbrewerGameTest -I src/gametest/basefinder.gradle runClientGameTest
+// Select just the BaseFinder fixture and keep its saves, options and reports separate.
+allprojects {
+    afterEvaluate {
+        sourceSets.gametest.java.include('**/BaseFinderSmoke.java')
+        sourceSets.gametest.resources.setSrcDirs(['src/gametest/basefinder'])
+        loom.runs.findAll { it.name == 'clientGameTest' }.each { it.runDir = 'build/basefinder-test/world' }
+        tasks.named('runClientGameTest') { workingDir = file('build/basefinder-test/world') }
+    }
+}

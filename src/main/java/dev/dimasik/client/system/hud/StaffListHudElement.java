@@ -8,6 +8,7 @@ import dev.dimasik.client.system.event.AhEvent2;
 import dev.dimasik.client.system.event.AhEvent3;
 import dev.dimasik.client.system.inventory.ArmorDurabilityUtils;
 import dev.dimasik.client.system.inventory.ArrowsUtils2;
+import dev.dimasik.client.system.ui.ScreenComponent5;
 import dev.dimasik.client.system.ui.ThemeColorRole;
 import dev.dimasik.client.system.ui.ThemeEditor;
 import dev.dimasik.client.system.visual.AmbienceUtils;
@@ -109,6 +110,10 @@ public class StaffListHudElement extends HudElement {
             this.m_4012(0.0F);
             this.m_4007(0.0F);
          } else {
+            if (this.usesNebula()) {
+               this.renderNebula(var2);
+               return;
+            }
             float var4 = this.m_3998();
             float var5 = this.m_3993();
             float var6 = 0.0F;
@@ -130,7 +135,7 @@ public class StaffListHudElement extends HudElement {
             try {
                this.drawPanel(var4, var5, this.f_4412.m_9288(), this.f_4413.m_9288(), f_4434, true);
                float var24 = Math.clamp((this.f_4413.m_9288() - f_4435) / f_4436, 0.0F, 1.0F);
-               if (var24 > f_4437) {
+               if (!this.usesVolt() && var24 > f_4437) {
                   int var11 = AmbienceUtils.m_2306(
                      AmbienceUtils.m_2312(
                         this.hudColor(ThemeColorRole.MAIN),
@@ -228,6 +233,49 @@ public class StaffListHudElement extends HudElement {
             this.m_4012(this.f_4412.m_9288());
             this.m_4007(this.f_4413.m_9288());
          }
+      }
+   }
+
+   private void renderNebula(List<AutoLeaveComponent.Class_5mF02H2TbvCq6l6A> staff) {
+      ScreenComponent5 font = ArmorDurabilityUtils.m_9588();
+      ScreenComponent5 icons = ArmorDurabilityUtils.m_9591();
+      int count = staff.size();
+      float width = 150.0F;
+      for (AutoLeaveComponent.Class_5mF02H2TbvCq6l6A member : staff) {
+         float nameWidth = AimbotComponent5.m_4847(font, member.m_9576().getString() + member.m_9574(), 13);
+         width = Math.max(width, 24.0F + nameWidth + 14.0F + NebulaHud.capsuleWidth(font, member.m_9575().m_1877(), 10) + 8.0F);
+      }
+      float height = NebulaHud.listHeight(count, NebulaHud.ROW);
+      float x = this.m_3998();
+      float y = this.m_3993();
+      this.m_4012(width);
+      this.m_4007(height);
+      AimbotComponent5.m_4864(255.0F * this.f_4414.m_9288());
+      this.m_4013();
+      ArrowsUtils2.m_5201(font, icons);
+      try {
+         NebulaHud.header(x, y, width, f_4446, f_4449, Integer.toString(count));
+         if (count > 0) {
+            NebulaHud.body(x, NebulaHud.bodyTop(y), width, height - NebulaHud.HEADER - NebulaHud.GAP);
+            for (int i = 0; i < count; i++) {
+               AutoLeaveComponent.Class_5mF02H2TbvCq6l6A member = staff.get(i);
+               float center = NebulaHud.rowTop(y, i, NebulaHud.ROW) + NebulaHud.ROW * 0.5F;
+               int status = member.m_9575().m_1879();
+               // Status dot with a soft halo in the status colour.
+               ArrowsUtils2.m_5199(x + 8.0F, center - 4.0F, 8.0F, 8.0F, 4.0F, AmbienceUtils.m_2306(status, 0.25F));
+               ArrowsUtils2.m_5199(x + 10.0F, center - 2.0F, 4.0F, 4.0F, 2.0F, status | 0xFF000000);
+               float textX = x + 22.0F;
+               ArrowsUtils2.m_5192(font, member.m_9576(), textX, NebulaHud.textY(center, 13), 13, HudAppearance.NEBULA_TEXT);
+               textX += AimbotComponent5.m_4847(font, member.m_9576().getString(), 13);
+               ArrowsUtils2.m_5186(font, member.m_9574(), textX, NebulaHud.textY(center, 13), 13, HudAppearance.NEBULA_TEXT);
+               NebulaHud.capsule(font, member.m_9575().m_1877(), x + width - 7.0F, center, 10, status | 0xFF000000,
+                  AmbienceUtils.m_2306(status, 0.18F));
+            }
+         }
+      } finally {
+         ArrowsUtils2.m_5193(font, icons);
+         AimbotComponent5.m_4844();
+         this.m_4005();
       }
    }
 

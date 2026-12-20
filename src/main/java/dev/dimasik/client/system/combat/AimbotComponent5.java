@@ -1,5 +1,6 @@
 package dev.dimasik.client.system.combat;
 
+import dev.dimasik.client.system.visual.HudBatch;
 import dev.dimasik.client.system.chat.NameProtectComponent;
 import dev.dimasik.client.system.core.MinecraftContext;
 import dev.dimasik.client.system.graphics.ShaderComponent;
@@ -90,6 +91,8 @@ public final class AimbotComponent5 {
    }
 
    private static TextureComponent6 m_4802() {
+      // An item may be rendered into its texture first, which must not be interrupted by a flush.
+      HudBatch.flush();
       f_13738 = true;
       return AimbotComponent5.Class_7UZsBkIvZl68t795.f_13723;
    }
@@ -368,7 +371,9 @@ public final class AimbotComponent5 {
    }
 
    public static void m_4850(float var0, float var1, float var2, float var3, Vector4f var4, Vector4f var5, Vector4i var6, Identifier var7, FilterMode var8) {
-      m_4808().m_6686(var0, var1, var2, var3, var4, var5, var6, var7, var8);
+      if (!HudBatch.texture(var0, var1, var2, var3, var4, var5, var6, var7, var8)) {
+         m_4808().m_6686(var0, var1, var2, var3, var4, var5, var6, var7, var8);
+      }
    }
 
    public static void m_4851(ItemStack var0, float var1, float var2, float var3, boolean var4) {
@@ -381,7 +386,9 @@ public final class AimbotComponent5 {
    }
 
    public static void m_4852(float var0, float var1, float var2, float var3, float var4, Vector4f var5, Vector4i var6) {
-      m_4841().m_7487(var0, var1, var2, var3, var4, var5, var6);
+      if (!HudBatch.outline(var0, var1, var2, var3, var4, var5, var6)) {
+         m_4841().m_7487(var0, var1, var2, var3, var4, var5, var6);
+      }
    }
 
    @Generated
@@ -394,7 +401,9 @@ public final class AimbotComponent5 {
    }
 
    public static void m_4855(float var0, float var1, float var2, float var3, Vector4f var4, Vector4f var5, Vector4i var6, Identifier var7) {
-      m_4808().m_6687(var0, var1, var2, var3, var4, var5, var6, var7);
+      if (!HudBatch.texture(var0, var1, var2, var3, var4, var5, var6, var7, null)) {
+         m_4808().m_6687(var0, var1, var2, var3, var4, var5, var6, var7);
+      }
    }
 
    public static void m_4856(ScreenComponent5 var0, int var1, float var2, float var3, float var4, int var5, int var6, float var7, float var8, float var9) {
@@ -402,7 +411,10 @@ public final class AimbotComponent5 {
    }
 
    public static void m_4857(ScreenComponent5 var0, String var1, float var2, float var3, float var4, int var5, float var6, float var7, float var8) {
-      m_4809().m_7191(var0, NameProtectComponent.m_988(var1), var2, var3, var4, var5, var6, var7, var8);
+      String text = NameProtectComponent.m_988(var1);
+      if (!HudBatch.text(var0, text, var2, var3, var4, var5, var6, var7)) {
+         m_4809().m_7191(var0, text, var2, var3, var4, var5, var6, var7, var8);
+      }
    }
 
    public static void m_4858(float var0, float var1, float var2, float var3, float var4, float var5, int var6) {
@@ -447,11 +459,16 @@ public final class AimbotComponent5 {
 
    public static void m_4865(float var0, float var1, float var2, float var3, float var4, Vector4f var5, Vector4i var6) {
       ScreenComponent3.f_20770.m_6740(var0, var1, var2, var3);
-      m_4875().m_1491(var0, var1, var2, var3, var4, var5, var6);
+      if (!HudBatch.blur(var0, var1, var2, var3, var4, var5, var6)) {
+         m_4875().m_1491(var0, var1, var2, var3, var4, var5, var6);
+      }
    }
 
    public static void m_4866(ScreenComponent5 var0, String var1, float var2, float var3, int var4, int var5) {
-      m_4809().m_7197(var0, NameProtectComponent.m_988(var1), var2, var3, var4, var5);
+      String text = NameProtectComponent.m_988(var1);
+      if (!HudBatch.text(var0, text, var2, var3, var4, var5, 0.0F, 0.5F)) {
+         m_4809().m_7197(var0, text, var2, var3, var4, var5);
+      }
    }
 
    public static void m_4867() {
@@ -466,7 +483,9 @@ public final class AimbotComponent5 {
 
    public static void m_4869(float var0, float var1, float var2, float var3, Vector4f var4, Vector4i var5) {
       ScreenComponent3.f_20770.m_6740(var0, var1, var2, var3);
-      m_4849().m_8783(var0, var1, var2, var3, var4, var5);
+      if (!HudBatch.rect(var0, var1, var2, var3, var4, var5)) {
+         m_4849().m_8783(var0, var1, var2, var3, var4, var5);
+      }
    }
 
    public static void m_4870(float var0, float var1, float var2, float var3, Vector4f var4, int var5) {
@@ -484,12 +503,15 @@ public final class AimbotComponent5 {
    }
 
    public static void m_4873(ScreenComponent5 var0, Component var1, float var2, float var3, int var4, int var5) {
-      m_4809().m_7198(var0, NameProtectComponent.m_933(var1), var2, var3, var4, var5);
+      Component text = NameProtectComponent.m_933(var1);
+      if (!HudBatch.text(var0, text, var2, var3, var4, var5)) {
+         m_4809().m_7198(var0, text, var2, var3, var4, var5);
+      }
    }
 
    public static void m_4874(float var0, float var1, float var2, float var3, Vector4f var4, int var5) {
       float var6 = Math.max(Math.max(var4.x, var4.y), Math.max(var4.z, var4.w));
-      if (!(var2 <= 0.0F) && !(var3 <= 0.0F) && !(var6 <= 0.0F)) {
+      if (!(var2 <= 0.0F) && !(var3 <= 0.0F) && !(var6 <= 0.0F) && !HudBatch.shadow(var0, var1, var2, var3, var4, var6, var5)) {
          Vector4f var7 = AmbienceUtils.m_2298(var5);
          int var8 = (int)(var7.x * f_13758);
          int var9 = (int)(var7.y * f_13759);

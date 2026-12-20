@@ -3,6 +3,7 @@ package dev.dimasik.mixin;
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
+import dev.dimasik.client.system.graphics.skadi.TargetEspPreview;
 import dev.dimasik.client.system.visual.CosmeticComponent;
 import dev.dimasik.client.system.world.EntityComponent15;
 import net.minecraft.client.Minecraft;
@@ -43,6 +44,20 @@ public abstract class PictureInPictureRendererMixin {
    private static final float f_36622 = 255.0F;
    private static final float f_36623 = 0.999F;
 
+   // TargetESP refracts the entity color and samples its depth inside the preview pass.
+   @ModifyArg(
+      method = "prepareTexturesAndProjection",
+      at = @At(
+         value = "INVOKE",
+         target = "Lcom/mojang/blaze3d/systems/GpuDevice;createTexture(Ljava/util/function/Supplier;ILcom/mojang/blaze3d/GpuFormat;IIII)Lcom/mojang/blaze3d/textures/GpuTexture;"
+      ),
+      index = 1
+   )
+   private int allowEntityPreviewSampling(int usage) {
+      if (!((Object)this instanceof net.minecraft.client.gui.render.pip.GuiEntityRenderer)) return usage;
+      return usage | ((usage & GpuTexture.USAGE_TEXTURE_BINDING) != 0 ? GpuTexture.USAGE_COPY_SRC : GpuTexture.USAGE_TEXTURE_BINDING);
+   }
+
    @Inject(method = "prepare", at = @At("HEAD"), cancellable = true)
    private void skipInvalidPreview(PictureInPictureRenderState var1, GuiRenderState var2, FeatureRenderDispatcher var3, int var4, CallbackInfo var5) {
       this.entityEspPreviewColor = -1;
@@ -61,6 +76,7 @@ public abstract class PictureInPictureRendererMixin {
          || var1.scale() <= 0.0F) {
          if (var1 instanceof GuiEntityRenderState var11) {
             EntityComponent15.m_5233(var11.renderState());
+            TargetEspPreview.get().discard(var11.renderState());
             CosmeticComponent.m_2181();
          }
 
@@ -78,6 +94,8 @@ public abstract class PictureInPictureRendererMixin {
    )
    private void renderEntityEspPreview(PictureInPictureRenderState var1, GuiRenderState var2, FeatureRenderDispatcher var3, int var4, CallbackInfo var5) {
       if (var1 instanceof GuiEntityRenderState var6) {
+         // TargetESP's ClickGui box: its effects go on top of the model, into this very pass.
+         TargetEspPreview.get().renderInto(var6, this.texture, this.textureView, this.depthTextureView, var4);
          float var7 = EntityComponent15.m_5232(var6.renderState());
          if (var7 >= 0.0F) {
             int var8 = Math.clamp(Math.round(var7 * f_36622), 0, 255);

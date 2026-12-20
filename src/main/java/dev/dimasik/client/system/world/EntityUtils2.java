@@ -12,7 +12,6 @@ import java.util.Locale;
 import lombok.Generated;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.multiplayer.PlayerInfo;
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Player;
 
 public final class EntityUtils2 implements MinecraftContext {
@@ -32,7 +31,11 @@ public final class EntityUtils2 implements MinecraftContext {
    }
 
    public static String m_7350() {
-      LocalPlayer var0 = f_11537.player;
+      return speed(f_11537.player);
+   }
+
+   public static String speed(Player var0) {
+      if (var0 == null) return f_24668;
       double var1 = var0.getX() - var0.xo;
       double var3 = var0.getZ() - var0.zo;
       double var5 = var0.getY() - var0.yo;

@@ -1,5 +1,6 @@
 package dev.dimasik.client.module.render;
 
+import dev.dimasik.client.system.render.VisualUpload;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -1633,7 +1634,7 @@ public class Spirits extends Module {
          if (texture == null || built.drawState().indexCount() == 0) return;
          int count = built.drawState().indexCount();
          AutoStorageIndexBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-         try (GpuBuffer vertices = RenderSystem.getDevice().createBuffer(() -> "Spirits", 32, built.vertexBuffer())) {
+         try (VisualUpload vertices = VisualUpload.upload(() -> "Spirits", 32, built.vertexBuffer())) {
             RenderTarget target = f_11537.gameRenderer.mainRenderTarget();
             try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Spirits", target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
                RenderSystem.bindDefaultUniforms(pass);

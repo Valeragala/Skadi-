@@ -52,8 +52,7 @@ public final class UseTracker extends Module {
    private static final String CHAT = "Чат";
    private static final long POTION_DATA_WAIT_NS = 150_000_000L;
    private static final long RECENT_HAND_NS = 350_000_000L;
-   private static final long EFFECT_BATCH_NS = 150_000_000L;
-   private static final double MAX_THROW_ORIGIN_DISTANCE_SQUARED = 9.0;
+   private static final long EFFECT_BATCH_NS = 150_000_000L;   private static final double MAX_THROW_ORIGIN_DISTANCE_SQUARED = 9.0;
 
    private final ItemListSetting types = new ItemListSetting(
       "Types", new ModuleEntry(USE, true), new ModuleEntry(DRINK, true),
@@ -254,11 +253,8 @@ public final class UseTracker extends Module {
       this.hud(hudMessage, stack, owner == f_11537.player);
       if (this.output.m_7145(CHAT)) {
          MutableComponent chat = message.copy();
-         boolean first = true;
          for (MobEffectInstance effect : contents.getAllEffects()) {
-            chat.append(Component.literal(first ? " · " : ", ").withColor(0xFFFFFF));
-            chat.append(effectName(effect.getEffect(), effect.getAmplifier()).withColor(0xFFFFFF));
-            first = false;
+            chat.append("\n").append(effectName(effect.getEffect(), effect.getAmplifier()).withColor(0xFFFFFF));
          }
          AiTesterUtils.m_6731(chat);
       }
@@ -352,15 +348,14 @@ public final class UseTracker extends Module {
          MutableComponent prefix = accent(player.getGameProfile().name())
             .append(Component.literal(" получил ").withColor(0xFFFFFF));
          MutableComponent chat = prefix.copy();
-         boolean first = true;
          for (var effect : pending.effects().entrySet()) {
             Holder<MobEffect> type = effect.getKey();
             MobEffectInstance details = effect.getValue();
             Component description = effectDescription(type, details);
-            if (!first) chat.append(", ");
-            chat.append(description);
-            first = false;
+            chat.append("\n").append(description);
 
+            // Infinite effects go to chat only; timed ones are also shown as HUD notifications.
+            if (details != null && details.isInfiniteDuration()) continue;
             ItemStack icon = new ItemStack(Items.POTION);
             icon.set(DataComponents.POTION_CONTENTS, PotionContents.EMPTY.withEffectAdded(details == null ? new MobEffectInstance(type) : details));
             this.hud(prefix.copy().append(description), icon, player == f_11537.player);

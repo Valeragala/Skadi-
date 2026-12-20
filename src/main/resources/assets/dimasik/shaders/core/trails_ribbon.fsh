@@ -10,6 +10,9 @@ layout(std140) uniform TrailsStyle {
     vec4 SaturationCountPadding;
 };
 
+// Full scene depth including water and glass. The pass itself is tested against the depth without them.
+uniform sampler2D SceneDepth;
+
 in vec2 texCoord;
 in vec4 vertexColor;
 
@@ -53,6 +56,8 @@ void main() {
     color = clamp(mix(vec3(gray), color, saturation), 0.0, 1.0);
 
     float luminance = max(max(color.r, color.g), color.b);
+    // Depth is reversed: a larger value is closer to the camera.
+    if (gl_FragCoord.z < texelFetch(SceneDepth, ivec2(gl_FragCoord.xy), 0).r) opacity *= 0.45;
     float alpha = clamp(luminance, 0.0, 1.0) * opacity * vertexColor.a;
     if (alpha <= 0.002) discard;
     vec3 safeColor = min(color * opacity * vertexColor.a, vec3(0.98));

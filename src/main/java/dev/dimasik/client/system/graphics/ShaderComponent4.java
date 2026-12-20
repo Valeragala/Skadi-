@@ -1,5 +1,7 @@
 package dev.dimasik.client.system.graphics;
 
+import dev.dimasik.client.system.render.VisualUpload;
+import dev.dimasik.client.module.misc.Optimization;
 import dev.dimasik.client.system.combat.AimAssistUtils2;
 import dev.dimasik.client.system.core.MinecraftContext;
 import dev.dimasik.client.system.event.CustomCrystalEvent;
@@ -838,6 +840,11 @@ public final class ShaderComponent4 implements MinecraftContext, AutoCloseable {
       }
 
       int var18 = Math.clamp((int)Math.round(-Math.log(var8) / Math.log(f_9786) * f_9787), 0, 250);
+      if (Optimization.lightGlow()) {
+         // Between two blur levels an entity is drawn in both; the nearest one alone halves the passes.
+         var18 = Math.round(var18 / 50.0F) * 50;
+      }
+
       int var19 = var18 / 50;
       int var20 = Math.min(5, (var18 + 49) / 50);
 
@@ -944,7 +951,7 @@ public final class ShaderComponent4 implements MinecraftContext, AutoCloseable {
    private void m_3286(CommandEncoder var1, GpuTextureView var2, TextureTarget var3, int var4) {
       GpuTextureView var5 = var3.getColorTextureView();
       if (var5 != null && !var5.isClosed()) {
-         GpuBuffer var6 = null;
+         VisualUpload var6 = null;
 
          try {
             MemoryStack var7 = MemoryStack.stackPush();
@@ -953,13 +960,13 @@ public final class ShaderComponent4 implements MinecraftContext, AutoCloseable {
                ByteBuffer var8 = Std140Builder.onStack(var7, 16)
                   .putVec4((var4 >> 16 & 0xFF) / f_9766, (var4 >> 8 & 0xFF) / f_9767, (var4 & 0xFF) / f_9768, (var4 >>> 24 & 0xFF) / f_9769)
                   .get();
-               var6 = RenderSystem.getDevice().createBuffer(() -> f_9870, 128, var8);
+               var6 = VisualUpload.upload(() -> f_9870, 128, var8);
                RenderPass var9 = var1.createRenderPass(() -> f_9869, var5, Optional.of(new Vector4f(0.0F)));
 
                try {
                   var9.setPipeline(f_9679);
                   var9.bindTexture(f_9770, var2, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-                  var9.setUniform(f_9771, var6);
+                  var9.setUniform(f_9771, var6.buffer());
                   var9.draw(3, 1, 0, 0);
                } catch (Throwable var20) {
                   if (var9 != null) {

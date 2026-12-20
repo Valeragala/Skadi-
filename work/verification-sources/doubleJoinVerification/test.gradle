@@ -1,0 +1,8 @@
+// gradlew --offline -PbrewerGameTest -I work/verification-sources/doubleJoinVerification/test.gradle runClientGameTest
+allprojects {
+    afterEvaluate {
+        def testRoot = 'work/verification-sources/doubleJoinVerification'
+        sourceSets.gametest.java.setSrcDirs(["$testRoot/java"])
+        sourceSets.gametest.resources.setSrcDirs(["$testRoot/resources"])
+    }
+}

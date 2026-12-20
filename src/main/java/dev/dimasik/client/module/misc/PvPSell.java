@@ -99,6 +99,8 @@ public class PvPSell extends Module {
    private static final long AUCTION_RESPONSE_TIMEOUT_MS = 4000L;
    private static final long AUCTION_PAGE_SETTLE_MS = 350L;
    private static final int MAX_SEARCH_PAGES = 8;
+   private static final long SEARCH_DEADLINE_MS = 30_000L;
+   private static final long STORAGE_FULL_PAUSE_MS = 60_000L;
    private PvPSell.TeleportState teleportState = PvPSell.TeleportState.NONE;
    private long teleportTimer = 0L;
    private PvPSell.SellFlowState sellFlowState = PvPSell.SellFlowState.IDLE;
@@ -129,8 +131,11 @@ public class PvPSell extends Module {
    private float currentStrafe = 0.0F;
    private boolean currentJump = false;
    private float headAnimTimer = 0.0F;
-   private final List<ItemStack> unpriceableItems = new ArrayList<>();
-   private long lastUnpriceableClear = 0L;
+   private final PvPSellGuard guard = new PvPSellGuard();
+   private String searchedKey = "";
+   private long searchStartedAt;
+   private int listedCount;
+   private long storageFullUntil;
    private long startTime = 0L;
    private long totalEarned = 0L;
    private ItemStack searchedStack = ItemStack.EMPTY;
@@ -193,7 +198,8 @@ public class PvPSell extends Module {
       this.containerTimer = 0L;
       this.containerLootTimer = 0L;
       this.activeListings.clear();
-      this.unpriceableItems.clear();
+      this.guard.reset();
+      this.storageFullUntil = 0L;
       this.currentForward = 0.0F;
       this.currentStrafe = 0.0F;
       this.currentJump = false;
@@ -205,7 +211,6 @@ public class PvPSell extends Module {
 
       this.resetState();
       long now = System.currentTimeMillis();
-      this.lastUnpriceableClear = now;
       this.lastAhPeriodicTime = now;
       this.lastSaleTime = now;
       this.searchTimer = 0L;
@@ -285,6 +290,8 @@ public class PvPSell extends Module {
                   }
 
                   this.handleItemSold(itemName, count);
+                  this.storageFullUntil = 0L;
+                  this.guard.recovered();
                   if (matcher.groupCount() >= 3 && matcher.group(3) != null) {
                      Matcher priceMatcher = NUM_PATTERN.matcher(matcher.group(3));
                      if (priceMatcher.find()) {
@@ -313,7 +320,8 @@ public class PvPSell extends Module {
          if (AutoSellRules.listingConfirmed(message)) {
             this.listingAcknowledged = true;
          } else if (AutoSellRules.storageFull(message)) {
-            this.nextAuctionCommandAt = Math.max(this.nextAuctionCommandAt, now + 15000L);
+            this.storageFullUntil = now + STORAGE_FULL_PAUSE_MS;
+            this.chatNotice("Аукцион заполнен, жду продажу или перевыставление");
             this.finishSaleAttempt(now);
          }
       }
@@ -371,11 +379,6 @@ public class PvPSell extends Module {
                this.mc.player.setYBodyRot(newYaw);
             }
 
-            if (now - this.lastUnpriceableClear >= 60000L) {
-               this.unpriceableItems.clear();
-               this.lastUnpriceableClear = now;
-            }
-
             if (this.containerState != PvPSell.ContainerState.NONE) {
                if (this.lootContainers.isEnabled()) {
                   if (this.handleContainerStateMachine(now)) {
@@ -424,10 +427,11 @@ public class PvPSell extends Module {
 
                switch (this.sellFlowState) {
                   case IDLE:
-                     if (now < this.nextAuctionCommandAt) break;
+                     if (now < this.nextAuctionCommandAt || now < this.storageFullUntil || this.guard.paused(now)) break;
                      if (this.activeListings.size() < this.maxAuctionItems.getInt()) {
                         if (this.takeItemIntoHand()) {
                            this.searchedStack = this.mc.player.getMainHandItem().copy();
+                           this.searchedKey = this.itemKey(this.searchedStack);
                            this.listingSlot = this.mc.player.getInventory().getSelectedSlot();
                            this.namedSearch = !this.supportsHandSearch() || this.isTalismanTotem(this.searchedStack);
                            this.sellFlowState = PvPSell.SellFlowState.WAIT_BEFORE_SEARCH;
@@ -449,6 +453,7 @@ public class PvPSell extends Module {
                         this.searchPages = 1;
                         this.sellFlowState = SellFlowState.SEARCH_SENT;
                         this.searchTimer = now;
+                        this.searchStartedAt = now;
                      }
                      break;
                   case SEARCH_SENT:
@@ -494,15 +499,46 @@ public class PvPSell extends Module {
 
    private boolean isSameHandStack() {
       return !this.searchedStack.isEmpty() && this.mc.player.getInventory().getSelectedSlot() == this.listingSlot
-         && ItemStack.matches(this.searchedStack, this.mc.player.getMainHandItem());
+         && this.isSearchedItem(this.mc.player.getMainHandItem());
+   }
+
+   private boolean isSearchedItem(ItemStack stack) {
+      return !stack.isEmpty() && stack.is(this.searchedStack.getItem()) && this.searchedKey.equals(this.itemKey(stack));
+   }
+
+   private String itemKey(ItemStack stack) {
+      String key = BuiltInRegistries.ITEM.getKey(stack.getItem()) + "|" + this.stripFormatting(this.safeName(stack))
+         + "|" + stack.get(DataComponents.ENCHANTMENTS) + "|" + stack.get(DataComponents.STORED_ENCHANTMENTS)
+         + "|" + stack.get(DataComponents.POTION_CONTENTS) + "|" + stack.getDamageValue();
+      return this.isMythicSphere(stack) ? key + "|" + this.getSphereStats(stack) : key;
    }
 
    private void readSearchResults(long now) {
       Screen screen = this.mc.gui.screen();
       AbstractContainerMenu menu = this.auctionMenu(screen);
-      if (!this.isSameHandStack() || screen != null && menu == null) {
+      AbstractContainerMenu unknown = menu == null && screen instanceof AbstractContainerScreen<?> container
+         && !(container.getMenu() instanceof InventoryMenu) ? container.getMenu() : null;
+      // A title we do not know is still the auction when it lists prices.
+      if (unknown != null && this.hasPricedAuctionItems(unknown)) menu = unknown;
+
+      if (!this.isSameHandStack()) {
          if (menu != null) this.closeScreen();
-         this.finishSaleAttempt(now);
+         this.abortSaleAttempt(now);
+         return;
+      }
+      if (now - this.searchStartedAt >= SEARCH_DEADLINE_MS) {
+         if (menu != null || unknown != null) this.closeScreen();
+         this.failSaleAttempt(now);
+         return;
+      }
+      if (menu == null && screen != null) {
+         if (unknown == null) {
+            // The player's own screen: chat, inventory or the client menu.
+            this.finishSaleAttempt(now);
+         } else if (now - this.searchTimer >= AUCTION_RESPONSE_TIMEOUT_MS) {
+            this.closeScreen();
+            this.failSaleAttempt(now);
+         }
          return;
       }
 
@@ -543,38 +579,66 @@ public class PvPSell extends Module {
             this.sellFlowState = SellFlowState.WAIT_BEFORE_SEARCH;
             this.searchTimer = now;
          } else {
-            this.unpriceableItems.add(this.searchedStack);
-            this.finishSaleAttempt(now);
+            this.failSaleAttempt(now);
          }
       }
    }
 
    private void sendListing(long now) {
-      if (!this.isSameHandStack() || this.mc.gui.screen() != null) {
+      Screen screen = this.mc.gui.screen();
+      if (!this.isSameHandStack()) {
+         this.abortSaleAttempt(now);
+      } else if (this.auctionMenu(screen) != null) {
+         // A late page can reopen the auction after it was closed.
+         this.closeScreen();
+      } else if (screen != null) {
          this.finishSaleAttempt(now);
       } else if (now - this.sellTimer >= 100L && now >= this.nextAuctionCommandAt) {
          long percent = Math.round(this.priceMultiplier.getValue() * 100.0);
          long discountedUnitPrice = Math.max(1L, this.parsedUnitPrice / 100 * percent + this.parsedUnitPrice % 100 * percent / 100);
          try {
-            long total = Math.multiplyExact(discountedUnitPrice, this.searchedStack.getCount());
+            int count = this.mc.player.getMainHandItem().getCount();
+            long total = Math.multiplyExact(discountedUnitPrice, count);
             this.sendCommand("ah sell " + total);
+            this.listedCount = count;
             this.sellFlowState = SellFlowState.WAIT_LISTING;
             this.sellTimer = now;
          } catch (ArithmeticException ignored) {
-            this.unpriceableItems.add(this.searchedStack);
-            this.finishSaleAttempt(now);
+            this.failSaleAttempt(now);
          }
       }
    }
 
    private void waitForListing(long now) {
-      ItemStack slot = this.mc.player.getInventory().getItem(this.listingSlot);
-      if (this.listingAcknowledged && slot.isEmpty()) {
-         this.activeListings.add(new ListedItem(this.safeName(this.searchedStack), this.searchedStack.getCount()));
+      boolean stillThere = this.isSearchedItem(this.mc.player.getInventory().getItem(this.listingSlot));
+      boolean timedOut = now - this.sellTimer >= AUCTION_RESPONSE_TIMEOUT_MS;
+      // The lot leaving the hand counts even when the server's wording is unfamiliar.
+      if (this.listingAcknowledged && (!stillThere || timedOut) || timedOut && !stillThere) {
+         this.activeListings.add(new ListedItem(this.safeName(this.searchedStack), this.listedCount));
+         this.guard.listed(this.searchedKey);
          this.finishSaleAttempt(now);
-      } else if (now - this.sellTimer >= AUCTION_RESPONSE_TIMEOUT_MS) {
-         if (ItemStack.matches(this.searchedStack, slot)) this.unpriceableItems.add(this.searchedStack);
-         this.finishSaleAttempt(now);
+      } else if (timedOut) {
+         this.failSaleAttempt(now);
+      }
+   }
+
+   private void failSaleAttempt(long now) {
+      this.reportPause(this.guard.failed(this.searchedKey, now));
+      this.finishSaleAttempt(now);
+   }
+
+   private void abortSaleAttempt(long now) {
+      this.reportPause(this.guard.aborted(now));
+      this.finishSaleAttempt(now);
+   }
+
+   private void reportPause(long pause) {
+      if (pause > 0L) this.chatNotice("Не получается выставить предметы, пауза " + pause / 1000L + " с");
+   }
+
+   private void chatNotice(String text) {
+      if (this.mc.player != null) {
+         this.mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§b[PvP Sell] §7" + text));
       }
    }
 
@@ -675,6 +739,7 @@ public class PvPSell extends Module {
          case WAIT_CLOSE_2:
             if (now - this.relistTimer >= 100L) {
                this.activeListings.clear();
+               this.storageFullUntil = 0L;
                this.lastSaleTime = now;
                this.lastAhPeriodicTime = now;
                this.sellFlowState = PvPSell.SellFlowState.IDLE;
@@ -881,7 +946,6 @@ public class PvPSell extends Module {
          if (now - this.containerTimer >= 100L) {
             this.containerState = PvPSell.ContainerState.NONE;
             this.targetContainerPos = null;
-            this.unpriceableItems.clear();
             this.sellFlowState = PvPSell.SellFlowState.IDLE;
          }
 
@@ -1022,7 +1086,7 @@ public class PvPSell extends Module {
    }
 
    private boolean canPrice(ItemStack stack) {
-      return !stack.isEmpty() && this.unpriceableItems.stream().noneMatch(item -> ItemStack.isSameItemSameComponents(item, stack));
+      return !stack.isEmpty() && !this.guard.skips(this.itemKey(stack), System.currentTimeMillis());
    }
 
    private int findNextPageSlot(AbstractContainerMenu handler) {

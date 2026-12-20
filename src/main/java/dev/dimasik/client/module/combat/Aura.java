@@ -1,7 +1,10 @@
 package dev.dimasik.client.module.combat;
 
 import dev.dimasik.client.system.neural.NeuroAttackResult;
+import dev.dimasik.client.system.neural.v2.NeuroV2Mode;
 import dev.dimasik.client.system.rotation.NeuroRotation;
+import dev.dimasik.client.system.rotation.ElytraRotation;
+import dev.dimasik.client.system.rotation.LegitAim;
 import dev.dimasik.client.system.rotation.HitboxAimPoint;
 import dev.dimasik.client.system.rotation.FtTestRotation;
 import dev.dimasik.client.system.rotation.FtNewRotation;
@@ -16,6 +19,9 @@ import dev.dimasik.client.system.neural.NeuroTraining;
 import dev.dimasik.client.system.aura.MainBLTestCombatPolicy;
 import dev.dimasik.client.system.inventory.ItemUseCoordinator;
 import dev.dimasik.client.system.aura.LegitSprintReset;
+import dev.dimasik.client.system.aura.WallHitFeedback;
+import dev.dimasik.client.system.aura.WallHitV3;
+import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
 import dev.dimasik.client.system.aura.ShieldBreakController;
 import dev.dimasik.client.system.aura.ReverseKnockbackExperiment;
 import dev.dimasik.mixin.MultiPlayerGameModeMixin;
@@ -69,12 +75,15 @@ import dev.dimasik.client.system.rotation.Spooky2CritSystem;
 import dev.dimasik.client.system.ui.ThemeColorRole;
 import java.util.HashSet;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import lombok.Generated;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundAttackPacket;
+import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket.Action;
 import net.minecraft.util.Mth;
@@ -94,7 +103,18 @@ public class Aura extends Module {
    private final SliderSetting backtrackReach;
    public final SliderSetting f_720;
    private final MultiChoiceSetting rotationModes;
+   private final MultiChoiceSetting neuroV2Type = new MultiChoiceSetting("NeuroV2: тип",
+         new ModuleEntry("Old"), new ModuleEntry("New2"), new ModuleEntry("New3")) {
+      @Override public void m_1766(String selected) {
+         super.m_1766("New".equalsIgnoreCase(selected) ? NeuroV2Mode.NEW2.label : selected);
+      }
+   };
+
+   public NeuroV2Mode neuroV2Mode() {
+      return NeuroV2Mode.fromLabel(this.neuroV2Type.m_7564().m_1181());
+   }
    private final AimAssist ftAim = new AimAssist(true);
+   private final LegitAim legitAim = new LegitAim();
    private boolean ftFrameActive;
    private final AhEvent2<dev.dimasik.client.system.event.AutoShiftEvent> ftAttackListener = this::onFtAttack;
    private final CheckboxSetting funtimeFovRender;
@@ -108,6 +128,18 @@ public class Aura extends Module {
    private final LegitSprintReset legitSprintReset = new LegitSprintReset();
    private final ShieldBreakController shieldBreaker = new ShieldBreakController();
    private final CheckboxSetting rotationWallCheck = new CheckboxSetting("Ротация: проверка стен", false);
+   private static final String ROTATION_VIEW_SNAP = "Прицел в ротацию";
+   private static final long VIEW_SNAP_MAX_AGE_NANOS = 1_000_000_000L;
+   private Vector2f lastAimRotation;
+   private LivingEntity lastAimTarget;
+   private long lastAimNanos;
+   private final CheckboxSetting neuroAirStuck = new CheckboxSetting("НейроАирСтак", false);
+   /** How much of the model's own predicted spread is replayed as hand tremor. */
+   private final SliderSetting neuroNoise = new SliderSetting("Нейрошум", 0.35F, 0.0F, 1.5F).m_828(0.05F);
+
+   public float neuroNoise() {
+      return this.neuroNoise.m_813();
+   }
    private final CheckboxSetting maxDamage = new CheckboxSetting("MaxDamage", false);
    private final CheckboxSetting akbRw = new CheckboxSetting("AKB (RW, эксперимент)", false);
    private final ReverseKnockbackExperiment akbExperiment = new ReverseKnockbackExperiment();
@@ -117,21 +149,15 @@ public class Aura extends Module {
       .m_1472().m_1474(() -> this.addMaxDamageFromHand(false));
    private long lastAuraAttackNanos = System.nanoTime();
    private int auraHitCounter;
+   /** SLOW: применяется RotationManager в том же тике при любом режиме ротации. */
+   private final ElytraRotation elytraResolverRotation = new ElytraRotation(null);
+   { this.elytraResolverRotation.setRotationSpeed(RotationStrategy.Speed.SLOW); }
    private int mainBlAttackTicks;
    private boolean sendingMaceAttack;
    private final SliderSetting f_722;//>> src by @setsprinting @pointdlc
    private final SliderSetting f_723;//>> src by @setsprinting @pointdlc
    private final MultiChoiceSetting f_724;//>> src by @setsprinting @pointdlc
    private final SliderSetting f_725;//>> src by @setsprinting @pointdlc
-   private final SliderSetting f_726;
-   private final SliderSetting f_727;//>> src by @setsprinting @pointdlc
-   private final SliderSetting f_728;
-   private final SliderSetting f_729;//>> src by @setsprinting @pointdlc
-   private final SliderSetting f_730;
-   private final SliderSetting f_731;//>> src by @setsprinting @pointdlc
-   private final SliderSetting f_732;
-   private final SliderSetting f_733;//>> src by @setsprinting @pointdlc
-   private final MultiChoiceSetting f_734;//>> src by @setsprinting @pointdlc
    private final MultiChoiceSetting f_735;
    private final SliderSetting f_736;
    private final SliderSetting f_737;
@@ -147,7 +173,6 @@ public class Aura extends Module {
    private final AhEvent2<AuraEvent2> f_768;
    private final AhEvent2<AhEvent3.Class_07sbU45IoaK910B1> f_769;
    private final AhEvent2<AhEvent3> f_770;
-   private final AhEvent2<AimAssistEvent3> f_771;
    private final AhEvent2<AuraEvent> f_772;
    private final AhEvent2<AiAimbotEvent> f_773;
    private final AhEvent2<AhEvent> f_774;
@@ -174,6 +199,15 @@ public class Aura extends Module {
    private final ZenithAttackDelay zenithAttackDelay = new ZenithAttackDelay();
    private long holyWorldGroundAttackNanos;
    private final AhEvent2<AntiServerSwapEvent> zenithCorrectionListener = this::onZenithServerCorrection;
+   private final WallHitFeedback wallHitFeedback = new WallHitFeedback();
+   private final WallHitV3 wallHitV3 = new WallHitV3();
+   private ServerboundPlayerActionPacket wallV3OutgoingStop;
+   private boolean wallV3StopAccepted;
+   private int wallV3AttackTarget = -1;
+   private boolean wallV3AttackAccepted;
+   private long wallV3Boundary;
+   private record WallV3Block(BlockPos position, Object state) {}
+   private final AhEvent2<AntiServerSwapEvent> wallDamageListener = this::onWallDamage;
    private Vector2f funtimeSentRotation;
    private LivingEntity neuroViewTarget;
    private AABB neuroViewBox;
@@ -232,6 +266,7 @@ public class Aura extends Module {
    private static final String ROTATION_SPOOKY_ANKA = "Spooky Anka";
    private static final String ROTATION_SPOOKY_TEST = "СпукиТест";
    private static final String ROTATION_SP2 = "SP2";
+   private static final String ROTATION_SPOOKY_TIME = "SpookyTime";
    private static final String ROTATION_NEURO = "Neuro";
    private static final String ROTATION_NEURO_V2 = "Neurov2";
    private static final String ROTATION_MAIN_BL_TEST = "MainBLTEST";
@@ -308,6 +343,9 @@ public class Aura extends Module {
    private static final String f_883 = "Отжимать щит";
    private static final String f_884 = "Не бить когда ешь";
    private static final String f_885 = "Обход через стены";
+   private static final String WALL_HITS_V2 = "Удары через стены V2";
+   private static final String WALL_HITS_V3 = "Удары через стены V3";
+   private static final String WALL_HITS_V4 = "Удары через стены V4";
    private static final String f_886 = "Тпс синх";
    private static final String f_887 = "Коррекция движения";
    private static final String f_888 = "Полноценная";
@@ -606,24 +644,6 @@ public class Aura extends Module {
       }
    }
 
-   private void m_1009() {
-      long var1 = System.nanoTime();
-      if (this.f_777 == 0L) {
-         this.f_777 = var1;
-      }
-
-      long var3 = var1 - this.f_777;
-      this.f_778 = this.f_778 + (int)(var3 / f_1069);
-      this.f_777 = this.f_777 + this.f_778 * f_1070;
-
-      for (this.f_778 = Math.min(this.f_778, 240); this.f_778 > 0; this.f_778--) {
-         if (this.rotationModes.m_7568(f_1071) && !this.f_767) {
-            this.m_1113();
-         }
-
-      }
-   }
-
    public double[] m_1011(double var1, double var3) {
       if (f_11537.player != null && this.targetEntity != null) {
          double var5 = this.targetEntity.getX() - f_11537.player.getX();
@@ -649,18 +669,6 @@ public class Aura extends Module {
 
 public boolean m_1013() {
       return this.m_776() && (this.rotationModes.m_7568(f_1030) || this.rotationModes.m_7568(f_1031)) && this.targetEntity != null;
-   }
-
-   private void m_1014() {
-      RotationRegistry var1 = DimasikClient.m_9057().m_9049().m_2813();
-      if (this.selectedRotation == var1.getLegitRotation() || var1.getActiveRotation() == var1.getLegitRotation()) {
-         RotationManager var2 = DimasikClient.m_9057().m_9052().m_6342();
-         var2.getCameraRotation().set(var2.getCalculatedRotation());
-         if (f_11537.player != null) {
-            f_11537.player.setYRot(var2.getCalculatedRotation().x);
-            f_11537.player.setXRot(var2.getCalculatedRotation().y);
-         }
-      }
    }
 
    @Generated
@@ -751,10 +759,6 @@ public boolean m_1013() {
       }
    }
 
-   @Generated
-   public SliderSetting m_1019() {
-      return this.f_733;
-   }
 
    @Generated
    public SliderSetting m_1021() {
@@ -768,6 +772,8 @@ public boolean m_1013() {
 
    @Override
    public void m_732() {
+      this.snapViewToLastAim();
+      DimasikClient.m_9057().m_9049().m_2801().m_3574().stopRetreat();
       this.ftAim.m_732();
       this.zenithAttackDelay.reset();
       this.holyWorldGroundAttackNanos = 0L;
@@ -783,7 +789,6 @@ public boolean m_1013() {
       manager.releaseKeepingView(rotations.getSpookyAnkaRotation());
       manager.releaseKeepingView(rotations.getSpookyTestRotation());
       if (!manager.releaseKeepingView(rotations.getSpookyRotation())) {
-         this.m_1014();
          this.m_1071();
       }
       this.targetEntity = null;
@@ -808,6 +813,8 @@ public boolean m_1013() {
       rotations.getSpookyAnkaRotation().m_1801();
       rotations.getSpookyTestRotation().m_1801();
       rotations.getSp2Rotation().m_1801();
+      rotations.getSpookyTimeRotation().m_1801();
+      this.legitAim.reset();
       rotations.getToshibaNeuroRotation().m_1801();
       Spooky2CritSystem.reset();
       this.shieldBreaker.reset();
@@ -822,6 +829,8 @@ public boolean m_1013() {
 
    @Override
    public void m_778() {
+      this.lastAimRotation = null;
+      this.lastAimTarget = null;
       java.util.Arrays.fill(neuroChecks, 0L);
       neuroMissBoth = neuroLostIntersection = neuroUnpairedMiss = 0;
       neuroNoTargetTicks = 0;
@@ -832,6 +841,13 @@ public boolean m_1013() {
       if (this.rotationModes.m_7568(ROTATION_NEURO) && !NeuroTraining.get().hasModel()) {
          AiTesterUtils.m_6731("Neuro: модели нет — наведение и атаки приостановлены. .neuro start default → .neuro save <имя>");
       }
+      if (this.rotationModes.m_7568(ROTATION_NEURO_V2) && this.neuroV2Mode().usesCriteria()
+            && !dev.dimasik.client.system.neural.v2.NeuroTraining.forMode(this.neuroV2Mode()).hasModel()) {
+         NeuroV2Mode mode = this.neuroV2Mode();
+         String command = ".neurov2 " + mode.command;
+         AiTesterUtils.m_6731("NeuroV2 " + mode.label + ": модели нет. " + command
+               + " start default → ручное наведение и удары → " + command + " save <имя>");
+      }
       if (this.rotationModes.m_7568(ROTATION_SPOOKY_ANKA)) {
          DimasikClient.m_9057().m_9049().m_2813().getSpookyAnkaRotation().m_1801();
          Spooky2CritSystem.reset();
@@ -841,10 +857,6 @@ public boolean m_1013() {
       }
    }
 
-   @Generated
-   public SliderSetting m_1023() {
-      return this.f_731;
-   }
 
    @Generated
    public AhEvent2<AhEvent3.Class_07sbU45IoaK910B1> m_1024() {
@@ -896,9 +908,16 @@ public boolean m_1013() {
       this.f_792 = var1;
    }
 
+   // V4 intentionally uses Aura's ordinary attack path, without a wall bypass.
+   private boolean wallHitV4UsesBypass() { return false; }
+
+   public boolean allowsWallHits() {
+      return this.f_738.m_7145(f_885) || this.f_738.m_7145(WALL_HITS_V2) || this.f_738.m_7145(WALL_HITS_V3) || this.f_738.m_7145(WALL_HITS_V4);
+   }
+
    private boolean m_1027() {
       ModuleManager var1 = DimasikClient.m_9057().m_9049().m_2801();
-      return this.targetEntity != null && this.f_738.m_7145(f_1104) && !f_11537.player.hasLineOfSight(this.targetEntity) && !var1.m_3590().m_776() && !var1.m_3460().m_776();
+      return this.targetEntity != null && this.allowsWallHits() && !f_11537.player.hasLineOfSight(this.targetEntity) && !var1.m_3590().m_776() && !var1.m_3460().m_776();
    }
 
    @Generated
@@ -931,11 +950,6 @@ public boolean m_1013() {
       this.f_787 = var1;
    }
 
-@Generated
-   public SliderSetting m_1037() {
-      return this.f_726;
-   }
-
    @Generated
    public float m_1038() {
       return this.f_785;
@@ -944,11 +958,6 @@ public boolean m_1013() {
 @Generated
    public void m_1040(LivingEntity var1) {
       this.targetEntity = var1;
-   }
-
-   @Generated
-   public AhEvent2<AimAssistEvent3> m_1041() {
-      return this.f_771;
    }
 
 public void m_1043(boolean var1) {
@@ -999,10 +1008,6 @@ public void m_1043(boolean var1) {
       this.f_781 = var1;
    }
 
-   @Generated
-   public SliderSetting m_1050() {
-      return this.f_728;
-   }
 
    @Generated
    public void m_1051(int var1) {
@@ -1030,6 +1035,18 @@ public void m_1043(boolean var1) {
       return this.f_770;
    }
 
+   /** Режимы, которые двигают настоящую камеру вместо тихой ротации. */
+   private boolean usesCameraOnlyAim() {
+      return this.rotationModes.m_7568(ROTATION_FT_LEGIT) || this.rotationModes.m_7568(ROTATION_LEGIT);
+   }
+
+   /** Legit из Deluxe: доводка камеры после каждого поворота мышью. */
+   public void updateLegitAim() {
+      if (this.m_776() && !this.steeringElytra() && this.rotationModes.m_7568(ROTATION_LEGIT) && this.targetEntity != null && !this.f_767) {
+         this.legitAim.apply(this.targetEntity);
+      }
+   }
+
    public boolean isFtLegitEnabled() {
       return this.m_776() && this.rotationModes.m_7568(ROTATION_FT_LEGIT);
    }
@@ -1043,6 +1060,7 @@ public void m_1043(boolean var1) {
    }
 
    public void updateFtLegitFrame() {
+      if (this.steeringElytra()) return;
       if (this.isFtLegitEnabled()) {
          if (!this.ftFrameActive) {
             this.ftAim.m_778();
@@ -1056,13 +1074,44 @@ public void m_1043(boolean var1) {
    }
 
    private void m_1057() {
+      this.ensureObservedMovementContext();
+      boolean wallV3 = this.f_738.m_7145(WALL_HITS_V3);
+      boolean wallV4 = this.f_738.m_7145(WALL_HITS_V4);
+      if (!wallV3) this.wallHitV3.reset();
+      if (!wallV3 && !wallV4 && !this.f_738.m_7145(WALL_HITS_V2)) {
+         this.wallHitFeedback.reset();
+      } else {
+         long now = System.nanoTime();
+         int targetId = this.targetEntity != null ? this.targetEntity.getId() : -1;
+         if (this.wallHitFeedback.shouldReport(targetId, now)) {
+            String mode = wallV4 ? "V4" : wallV3 ? "V3" : "V2";
+            AiTesterUtils.m_6731("[Стены " + mode + "] Сервер не підтвердив шкоду. Перевірте дистанцію, стіну та захист PvP.");
+         }
+      }
       this.releaseSpookyTestViewOnTargetDeath();
       if (this.rotationModes.m_7568(ROTATION_FT_LEGIT)) {
+         ElytraTarget flight = DimasikClient.m_9057().m_9049().m_2801().m_3574();
+         if (this.steeringElytra() && !this.targetEntity.isRemoved() && this.canRotateTo(this.targetEntity)
+               && f_11537.player.distanceTo(this.targetEntity) <= flight.m_5087().m_8768() + this.attackReach()) return;
          this.targetEntity = this.ftAim.ftAuraTarget();
          if (this.targetEntity != null && !this.canRotateTo(this.targetEntity)) this.targetEntity = null;
          return;
       }
       this.targetEntity = this.selectAuraTarget(this.targetEntity);
+      if (this.lastAimTarget != null
+            && (this.targetEntity == null || !this.lastAimTarget.isAlive() || this.lastAimTarget.isRemoved())) {
+         this.snapViewToLastAim();
+      }
+   }
+
+   /** «Прицел в ротацию»: один раз дёргает камеру туда, куда была наведена ротация. */
+   private void snapViewToLastAim() {
+      Vector2f aim = this.lastAimRotation;
+      this.lastAimRotation = null;
+      this.lastAimTarget = null;
+      if (aim == null || System.nanoTime() - this.lastAimNanos > VIEW_SNAP_MAX_AGE_NANOS
+            || !this.f_738.m_7145(ROTATION_VIEW_SNAP) || this.usesCameraOnlyAim()) return;
+      DimasikClient.m_9057().m_9052().m_6342().snapView(this.selectedRotation, aim);
    }
 
    private void releaseSpookyTestViewOnTargetDeath() {
@@ -1071,6 +1120,8 @@ public void m_1043(boolean var1) {
       }
 
       this.targetEntity = null;
+      this.lastAimRotation = null;
+      this.lastAimTarget = null;
       DimasikClient client = DimasikClient.m_9057();
       client.m_9052().m_6342().releaseKeepingView(client.m_9049().m_2813().getSpookyTestRotation());
    }
@@ -1192,6 +1243,7 @@ public Aura() {
          new ModuleEntry(ROTATION_SPOOKY_ANKA),
          new ModuleEntry(ROTATION_SPOOKY_TEST),
          new ModuleEntry(ROTATION_SP2),
+         new ModuleEntry(ROTATION_SPOOKY_TIME),
          new ModuleEntry(ROTATION_NEURO),
          new ModuleEntry(ROTATION_NEURO_V2),
          new ModuleEntry(ROTATION_MAIN_BL_TEST),
@@ -1225,26 +1277,9 @@ public Aura() {
       this.f_724 = new MultiChoiceSetting(f_820, new ModuleEntry(f_821), new ModuleEntry(f_822), new ModuleEntry(f_823))
          .m_822(() -> this.rotationModes.m_7568(f_1159));
       this.f_725 = new SliderSetting(f_824, f_825, 0.0F, 1.0F).m_828(f_826).m_822(() -> this.rotationModes.m_7568(f_1157) && this.f_724.m_7568(f_1158));
-      this.f_726 = new SliderSetting(f_827, f_828, f_829, f_830).m_828(f_831).m_822(() -> this.rotationModes.m_7568(f_1156));
-      this.f_727 = new SliderSetting(f_832, f_833, f_834, f_835).m_828(1.0F).m_822(() -> this.rotationModes.m_7568(f_1155));
-      this.f_728 = new SliderSetting(f_836, f_837, f_838, f_839).m_828(f_840).m_822(() -> this.rotationModes.m_7568(f_1154));
-      this.f_729 = new SliderSetting(f_841, f_842, f_843, f_844).m_828(f_845).m_822(() -> this.rotationModes.m_7568(f_1153));
-      this.f_730 = new SliderSetting(f_846, f_847, 1.0F, f_848).m_828(f_849).m_822(() -> this.rotationModes.m_7568(f_1152));
-      this.f_731 = new SliderSetting(f_850, f_851, f_852, f_853).m_828(f_854).m_822(() -> this.rotationModes.m_7568(f_1151));
-      this.f_732 = new SliderSetting(f_855, 1.0F, 0.0F, f_856).m_828(f_857).m_822(() -> this.rotationModes.m_7568(f_1150));
-      this.f_733 = new SliderSetting(f_858, f_859, 0.0F, f_860).m_828(f_861).m_822(() -> this.rotationModes.m_7568(f_1149));
       this.f_764 = new SliderSetting("Шанс критов % (Spooky Anka)", 0.0F, 0.0F, 50.0F)
          .m_828(1.0F)
          .m_822(() -> this.rotationModes.m_7568(ROTATION_SPOOKY_ANKA));
-      this.f_734 = new MultiChoiceSetting(
-            f_862,
-            2,
-            new ModuleEntry(f_863),
-            new ModuleEntry(f_864),
-            new ModuleEntry(f_865),
-            new ModuleEntry(f_866)
-         )
-         .m_822(() -> this.rotationModes.m_7568(f_1148));
       this.f_735 = new MultiChoiceSetting(
          f_867, new ModuleEntry(f_868), new ModuleEntry(f_869), new ModuleEntry(f_870), new ModuleEntry(f_871)
       );
@@ -1259,11 +1294,16 @@ public Aura() {
          new ModuleEntry(f_882, true),
          new ModuleEntry(f_883, true),
          new ModuleEntry(f_884, false),
+         new ModuleEntry(ROTATION_VIEW_SNAP, false),
          new ModuleEntry(f_885, false),
+         new ModuleEntry(WALL_HITS_V2, false),
+         new ModuleEntry(WALL_HITS_V3, false),
+         new ModuleEntry(WALL_HITS_V4, false),
          new ModuleEntry(f_886, false)
       );
       this.f_739 = new MultiChoiceSetting(f_887, new ModuleEntry(f_888), new ModuleEntry(f_889), new ModuleEntry(f_890),
          new ModuleEntry(TARGET_CORRECTION), new ModuleEntry(TARGET_CORRECTION_V2));
+      this.f_739.m_8763(() -> !this.usesCameraOnlyAim());
       this.f_740 = new ItemListSetting(
          f_891,
          new ModuleEntry(f_892, true),
@@ -1279,7 +1319,6 @@ public Aura() {
          public void m_1781(AhEvent3 event) { m_1154(event); }
          public int m_1780() { return Integer.MIN_VALUE + 1; }
       };
-      this.f_771 = this::m_1122;
       this.f_772 = this::m_1174;
       this.f_773 = this::m_1094;
       this.f_774 = this::m_1091;
@@ -1288,7 +1327,10 @@ public Aura() {
       this.f_720.m_814(() -> !this.rotationModes.m_7568(f_1106) && !this.rotationModes.m_7568(f_1107) ? f_1109 : f_1108);
       this.m_795(
          this.rotationModes,
+         this.neuroV2Type.m_822(() -> this.rotationModes.m_7568(ROTATION_NEURO_V2)),
          this.rotationWallCheck,
+         this.neuroAirStuck.m_822(() -> this.rotationModes.m_7568(ROTATION_NEURO_V2)),
+         this.neuroNoise.m_822(() -> this.rotationModes.m_7568(ROTATION_NEURO)),
          this.funtimeFov,
          this.funtimeFovRender,
          this.ftTestFov,
@@ -1299,7 +1341,7 @@ public Aura() {
              .m_822(() -> this.rotationModes.m_7568(ROTATION_NEURO)),
          new BooleanSetting("Neuro: остановить запись").m_1472().m_1474(() -> NeuroTraining.get().stop())
              .m_822(() -> this.rotationModes.m_7568(ROTATION_NEURO)),
-         new BooleanSetting("Neuro: обучить и сохранить").m_1472().m_1474(() -> NeuroTraining.get().train())
+         new BooleanSetting("Neuro: обучить и сохранить").m_1472().m_1474(() -> NeuroTraining.get().trainAndSaveCurrent())
              .m_822(() -> this.rotationModes.m_7568(ROTATION_NEURO)),
          new BooleanSetting("Neuro: сохранить модель").m_1472().m_1474(() -> NeuroTraining.get().save(null))
              .m_822(() -> this.rotationModes.m_7568(ROTATION_NEURO)),
@@ -1315,15 +1357,6 @@ public Aura() {
          this.f_723,
          this.f_722,
          this.f_725,
-         this.f_726,
-         this.f_727,
-         this.f_728,
-         this.f_729,
-         this.f_730,
-         this.f_731,
-         this.f_732,
-         this.f_733,
-         this.f_734,
          this.f_735,
          this.f_738,
          this.f_719,
@@ -1347,6 +1380,11 @@ public Aura() {
       return false;
    }
 
+   /** SpookyTime: отталкивание от текущей цели не отключается NoPush (как в Deluxe). */
+   public boolean keepsTargetPush(Entity entity) {
+      return this.m_776() && this.rotationModes.m_7568(ROTATION_SPOOKY_TIME) && entity != null && entity == this.targetEntity;
+   }
+
    public boolean m_1066(Entity var1) {
       return this.m_1013() && var1 == this.targetEntity;
    }
@@ -1362,6 +1400,7 @@ public Aura() {
    }
 
    private void m_1071() {
+      DimasikClient.m_9057().m_9049().m_2813().clearRotation(this.elytraResolverRotation);
       RotationRegistry var1 = DimasikClient.m_9057().m_9049().m_2813();
       if (this.selectedRotation == var1.getZenithRotation() || var1.getActiveRotation() == var1.getZenithRotation()) {
          var1.clearRotation(var1.getZenithRotation());
@@ -1484,7 +1523,7 @@ private boolean m_1075() {
    }
 
    private void m_1088() {
-      if (this.m_1027()) {
+      if (!this.f_738.m_7145(WALL_HITS_V2) && !this.f_738.m_7145(WALL_HITS_V3) && !this.f_738.m_7145(WALL_HITS_V4) && this.m_1027()) {
          Vec3 var1 = f_11537.player.getEyePosition();
          Vec3 var2 = this.targetEntity.position().add(0.0, this.targetEntity.getBbHeight() / 2.0F, 0.0);
          double var3 = var1.distanceTo(var2);
@@ -1518,10 +1557,6 @@ private boolean m_1075() {
       }
    }
 
-   @Generated
-   public SliderSetting m_1090() {
-      return this.f_732;
-   }
 
    public void m_1091(AhEvent var1) {
       if (f_11537.gui.screen() == null && var1.m_2116() == 1 && var1.m_2117() == 295 && this.selectedRotation instanceof NeuroRotation var2 && var2.m_2680()) {
@@ -1723,7 +1758,10 @@ private int slowFallingAxePreviousSlot = -1;
    }
 
    private void attackBeforeMovement() {
-      if (this.usesSentAttackRotation()) {
+      if (this.useNeuroAirStuckFallback()) {
+         var rotation = DimasikClient.m_9057().m_9052().m_6342().getCalculatedRotation();
+         this.tryAttack(new Vector2f(rotation), f_11537.player.getEyePosition());
+      } else if (this.usesSentAttackRotation()) {
          this.ensureObservedMovementContext();
          if (f_11537.player != null && this.funtimeSentTick >= 0
                && (long) f_11537.player.tickCount - this.funtimeSentTick == 1)
@@ -1740,9 +1778,6 @@ private int slowFallingAxePreviousSlot = -1;
    }
 
 @Generated
-   public SliderSetting m_1109() {
-      return this.f_727;
-   }
 
 public boolean m_1111() {
       return this.targetEntity != null && (this.isMaceHelperMaceFall()
@@ -1755,43 +1790,6 @@ public boolean m_1111() {
    @Generated
    public void m_1112(ItemListSetting var1) {
       this.f_738 = var1;
-   }
-
-   private void m_1113() {
-      if (this.targetEntity != null && f_11537.gui.screen() == null) {
-         Vec3 var1 = this.m_1133(this.targetEntity);
-         float var2 = (float)Mth.wrapDegrees(Math.toDegrees(Math.atan2(var1.z, var1.x)) - f_1066);
-         float var3 = (float)(-Math.toDegrees(Math.atan2(var1.y, Math.hypot(var1.x, var1.z))));
-         float var4 = Mth.wrapDegrees(var2 - f_11537.player.getYRot());
-         float var5 = Mth.wrapDegrees(var3 - f_11537.player.getXRot());
-         if ((float)Math.hypot(var4, var5) > this.f_727.m_8768()) {
-            this.f_776 = System.nanoTime();
-         } else {
-            long var6 = System.nanoTime();
-            float var8 = this.f_776 == 0L ? 0.0F : (float)(var6 - this.f_776) / f_1067;
-            this.f_776 = var6;
-            var8 = Mth.clamp(var8, 0.0F, f_1068);
-            if (!(var8 <= 0.0F)) {
-               if (this.f_732.m_8768() > 0.0F) {
-                  var4 += AuraUtils.m_1302(-this.f_732.m_8768(), this.f_732.m_8768());
-               }
-
-               if (this.f_733.m_8768() > 0.0F) {
-                  var5 += AuraUtils.m_1302(-this.f_733.m_8768(), this.f_733.m_8768());
-               }
-
-               float var9 = this.f_726.m_8768() * this.f_728.m_8768();
-               float var10 = var9 * this.f_729.m_8768();
-               float var11 = this.f_730.m_8768();
-               float var12 = Mth.clamp(var4 * var11, -var9, var9);
-               float var13 = Mth.clamp(var5 * var11, -var10, var10);
-               float var14 = this.f_731.m_8768();
-               f_11537.player.turn(var12 * var8 / var14, var13 * var8 / var14);
-            }
-         }
-      } else {
-         this.f_776 = System.nanoTime();
-      }
    }
 
    @Generated
@@ -1828,10 +1826,6 @@ public boolean m_1111() {
       return this.f_719;
    }
 
-   private void m_1122(AimAssistEvent3 var1) {
-      this.m_1009();
-   }
-
    @Generated
    public AhEvent2<AuraEvent2> m_1124() {
       return this.f_768;
@@ -1847,17 +1841,15 @@ public boolean m_1111() {
       return this.temporaryRotation;
    }
 
-   @Generated
-   public SliderSetting m_1127() {
-      return this.f_729;
-   }
 
    public boolean m_1128() {
+      if (this.steeringElytra()) return false;
       if (this.rotationModes.m_7568(ROTATION_SPOOKY)
             || this.rotationModes.m_7568(ROTATION_SPOOKY_DUEL)
             || this.rotationModes.m_7568(ROTATION_SPOOKY_ANKA)
             || this.rotationModes.m_7568(ROTATION_SPOOKY_TEST)
-            || this.rotationModes.m_7568(ROTATION_SP2)) return false;
+            || this.rotationModes.m_7568(ROTATION_SP2)
+            || this.rotationModes.m_7568(ROTATION_SPOOKY_TIME)) return false;
       if (!this.m_776() || !this.f_741.m_8768() || this.targetEntity == null || f_11537.player == null) {
          return false;
       } else {
@@ -1882,31 +1874,6 @@ public boolean m_1111() {
    @Generated
    public float m_1132() {
       return this.f_788;
-   }
-
-   private Vec3 m_1133(LivingEntity var1) {
-      Vec3 var2 = f_11537.player.getEyePosition();
-      AABB var3 = var1.getBoundingBox();
-      if (this.f_734.m_7568(f_1091)) {
-         return var3.getCenter().subtract(var2);
-      } else if (this.f_734.m_7568(f_1092)) {
-         Vec3 var16 = new Vec3((var3.minX + var3.maxX) * f_1093, var3.maxY - var1.getEyeHeight(var1.getPose()) * f_1094, (var3.minZ + var3.maxZ) * f_1095);
-         return var16.subtract(var2);
-      } else if (this.f_734.m_7568(f_1096)) {
-         double var15 = Mth.clamp(var2.x, var3.minX, var3.maxX);
-         double var17 = Mth.clamp(var2.y, var3.minY, var3.maxY);
-         double var18 = Mth.clamp(var2.z, var3.minZ, var3.maxZ);
-         return new Vec3(var15, var17, var18).subtract(var2);
-      } else {
-         double var4 = Mth.clamp(var2.x, var3.minX, var3.maxX);
-         double var6 = Mth.clamp(var2.z, var3.minZ, var3.maxZ);
-         Vec3 var8 = f_11537.player.getViewVector(1.0F);
-         double var9 = Math.hypot(var4 - var2.x, var6 - var2.z);
-         double var11 = Math.hypot(var8.x, var8.z);
-         double var13 = var11 > f_1097 ? var2.y + var8.y * (var9 / var11) : var3.minY + (var3.maxY - var3.minY) * f_1098;
-         var13 = Mth.clamp(var13, var3.minY, var3.maxY);
-         return new Vec3(var4, var13, var6).subtract(var2);
-      }
    }
 
 @Generated
@@ -1954,7 +1921,8 @@ public boolean m_1111() {
          this.selectedRotation.m_1801();
          this.selectedRotation = null;
       }
-      if (this.rotationModes.m_7568(ROTATION_FT_LEGIT)) {
+      if (this.usesCameraOnlyAim()) {
+         // FTlegit и Legit двигают настоящую камеру: тихой ротации нет.
          if (this.selectedRotation != null || registry.getActiveRotation() != null) this.m_1071();
          this.selectedRotation = null;
          return;
@@ -1987,6 +1955,13 @@ public boolean m_1111() {
          registry.getSp2Rotation().m_1801();
          registry.clearRotation(registry.getSp2Rotation());
          DimasikClient.m_9057().m_9052().m_6342().clearStrategy(registry.getSp2Rotation());
+         this.selectedRotation = null;
+      }
+      if (!this.rotationModes.m_7568(ROTATION_SPOOKY_TIME)
+            && (this.selectedRotation == registry.getSpookyTimeRotation() || registry.getActiveRotation() == registry.getSpookyTimeRotation())) {
+         registry.getSpookyTimeRotation().m_1801();
+         registry.clearRotation(registry.getSpookyTimeRotation());
+         DimasikClient.m_9057().m_9052().m_6342().clearStrategy(registry.getSpookyTimeRotation());
          this.selectedRotation = null;
       }
       if (!this.rotationModes.m_7568(ROTATION_SPOOKY_TEST)
@@ -2033,6 +2008,8 @@ public boolean m_1111() {
          this.selectedRotation = var1.getSpookyAnkaRotation();
       } else if (this.rotationModes.m_7568(ROTATION_SP2)) {
          this.selectedRotation = var1.getSp2Rotation();
+      } else if (this.rotationModes.m_7568(ROTATION_SPOOKY_TIME)) {
+         this.selectedRotation = var1.getSpookyTimeRotation();
       } else if (this.rotationModes.m_7568(ROTATION_SPOOKY_TEST)) {
          this.selectedRotation = var1.getSpookyTestRotation();
       } else if (this.rotationModes.m_7568(ROTATION_SPOOKY)) {
@@ -2059,8 +2036,6 @@ public boolean m_1111() {
          this.selectedRotation = DimasikClient.m_9057().m_9049().m_2813().getMainBLTestRotation();
       } else if (this.rotationModes.m_7568(LEGACY_FUNTIME_MODE)) {
          this.selectedRotation = DimasikClient.m_9057().m_9049().m_2813().getFuntimeRotation();
-      } else if (this.rotationModes.m_7568(ROTATION_LEGIT) || this.rotationModes.m_7568(LEGACY_HUMAN_MODE)) {
-         this.selectedRotation = DimasikClient.m_9057().m_9049().m_2813().getLegitRotation();
       } else if ((this.rotationModes.m_7568(ROTATION_SMOOTH) || this.rotationModes.m_7568(ROTATION_SNAP)) && f_11537.player.isFallFlying()) {
          this.selectedRotation = DimasikClient.m_9057().m_9049().m_2813().getElytraRotation();
       } else if (this.rotationModes.m_7568(ROTATION_NEURO_V2)) {
@@ -2086,7 +2061,8 @@ public boolean m_1111() {
    }
 
    public boolean isTargetMovementCorrectionActive() {
-      return this.m_776() && !this.f_767 && (this.f_739.m_7568(TARGET_CORRECTION) || this.f_739.m_7568(TARGET_CORRECTION_V2))
+      return this.m_776() && !this.f_767 && !this.usesCameraOnlyAim()
+         && (this.f_739.m_7568(TARGET_CORRECTION) || this.f_739.m_7568(TARGET_CORRECTION_V2))
          && f_11537.player != null && f_11537.level != null
          && this.targetEntity != null && this.targetEntity.isAlive();
    }
@@ -2114,6 +2090,8 @@ public boolean m_1111() {
    }
 
    public void m_1143(AuraEvent2 var1) {
+      // FTlegit и Legit двигают настоящую камеру, поэтому коррекция движения не нужна.
+      if (this.usesCameraOnlyAim()) return;
       if (this.isTargetMovementCorrectionActive()) {
          this.applyTargetMovementCorrection(var1);
          return;
@@ -2139,10 +2117,6 @@ public boolean m_1111() {
       }
    }
 
-   @Generated
-   public SliderSetting m_1144() {
-      return this.f_730;
-   }
 
    @Generated
    public ItemListSetting m_1146() {
@@ -2178,7 +2152,7 @@ public boolean m_1111() {
    private void m_1152() {
       if (this.selectedRotation != null && this.targetEntity != null && this.canRotateTo(this.targetEntity) && !this.f_767) {
          if (this.selectedRotation instanceof HolyWorldRotation holyWorld) {
-            holyWorld.track(this.targetEntity, this.getAttackReach(), this.f_738.m_7145(f_1104));
+            holyWorld.track(this.targetEntity, this.getAttackReach(), this.allowsWallHits());
             DimasikClient.m_9057().m_9049().m_2813().selectRotation(holyWorld);
             return;
          }
@@ -2206,6 +2180,38 @@ public boolean m_1111() {
       }
    }
 
+   /** Эти режимы сами не ведут прицел в полёте, поэтому подлёт к цели на земле берёт на себя резолвер. */
+   private boolean steeringElytra() {
+      return !this.f_767 && DimasikClient.m_9057().m_9049().m_2813().getActiveRotation() == this.elytraResolverRotation
+         && DimasikClient.m_9057().m_9049().m_2801().m_3574().isResolverEngaged(this.targetEntity);
+   }
+
+   private void beginElytraRetreat() {
+      ElytraTarget elytra = DimasikClient.m_9057().m_9049().m_2801().m_3574();
+      if (!this.f_767) {
+         Vec3 point = elytra.beginRetreat(this.targetEntity);
+         if (point != null) this.steerElytraResolver(point);
+      }
+   }
+
+   private void steerElytraResolver(Vec3 point) {
+      // Без выбранной ротации обработчики других фаз тика не перехватят управление.
+      this.selectedRotation = null;
+      this.elytraResolverRotation.setTargetPosition(point);
+      DimasikClient.m_9057().m_9049().m_2813().selectRotation(this.elytraResolverRotation);
+   }
+
+   /** Возвращает управление обычной ротации, если она ещё не сменила резолвер. */
+   private void releaseElytraResolver() {
+      RotationRegistry registry = DimasikClient.m_9057().m_9049().m_2813();
+      if (registry.getActiveRotation() != this.elytraResolverRotation) return;
+      if (!this.rotationModes.m_7568(ROTATION_SNAP) && !this.rotationModes.m_7568(ROTATION_BMW)
+            && !this.rotationModes.m_7568(ROTATION_FUNTIME_SNAP)) {
+         this.m_1152();
+      }
+      if (registry.getActiveRotation() == this.elytraResolverRotation) registry.clearRotation(this.elytraResolverRotation);
+   }
+
    public void m_1154(AhEvent3 var1) {
       this.releaseSpookyTestViewOnTargetDeath();
       this.zenithAttackDelay.tick(this.targetEntity != null && this.usesZenithRotation());
@@ -2230,21 +2236,33 @@ public boolean m_1111() {
          this.m_1057();
       }
 
+      ElytraTarget elytraTarget = modules.m_3574();
+      elytraTarget.clearApproach();
+      Vec3 retreatPoint = elytraTarget.updateRetreat(this.f_767 ? null : this.targetEntity);
+
       if (this.targetEntity == null) {
          this.holyWorldGroundAttackNanos = 0L;
          if (rotationModes.m_7568(ROTATION_NEURO)) neuroNoTargetTicks++;
          this.resetSprintRelease();
          DimasikClient.m_9057().m_9049().m_2813().getSpookyRotation().m_1801();
          Spooky2CritSystem.reset();
-         this.m_1014();
          this.m_1071();
       } else if (this.f_767) {
          this.m_1071();
          if (this.isMaceHelperMaceFall() || this.isAkbRwEnabled() || !handlesSlowFalling || modules.m_3590().usesAuraDescent()) {
             this.attackBeforeMovement();
          }
+      } else if (retreatPoint != null) {
+         // Elytra resolver: удар нанесён, улетаем от цели и не атакуем до разворота.
+         this.steerElytraResolver(retreatPoint);
       } else {
-         this.selectRotationMode();
+         boolean resolverApproach = elytraTarget.isResolverEngaged(this.targetEntity) && this.canRotateTo(this.targetEntity);
+         if (resolverApproach) {
+            Vec3 aim = elytraTarget.approachPoint(this.targetEntity, this.getAttackReach());
+            this.steerElytraResolver(aim);
+         } else {
+            this.selectRotationMode();
+         }
          if (this.selectedRotation != null) {
             float var2 = this.attackReach();
             if (DimasikClient.m_9057().m_9049().m_2801().m_3590().m_776() || DimasikClient.m_9057().m_9049().m_2801().m_3460().m_776()) {
@@ -2278,6 +2296,7 @@ public boolean m_1111() {
                }
             }
          }
+         if (!resolverApproach) this.releaseElytraResolver();
 
          if (this.isMaceHelperMaceFall() || this.isAkbRwEnabled() || !handlesSlowFalling || modules.m_3590().usesAuraDescent()) {
             this.attackBeforeMovement();
@@ -2309,10 +2328,6 @@ public boolean m_1111() {
       return this.f_736;
    }
 
-   @Generated
-   public MultiChoiceSetting m_1161() {
-      return this.f_734;
-   }
 
    @Generated
    public void m_1162(RotationStrategy var1) {
@@ -2321,6 +2336,14 @@ public boolean m_1111() {
 
    /** PvEvent runs after the cancellable outgoing-packet listeners accepted a packet. */
    private void observeAcceptedMovement(PvEvent event) {
+      if (f_11537.player != null && f_11537.isSameThread()) {
+         if (event.packet() == this.wallV3OutgoingStop) this.wallV3StopAccepted = true;
+         if (event.packet() instanceof ServerboundMovePlayerPacket
+               || event.packet() instanceof ServerboundClientTickEndPacket) this.wallV3Boundary++;
+         if (event.packet() instanceof ServerboundAttackPacket attack && attack.entityId() == this.wallV3AttackTarget) {
+            this.wallV3AttackAccepted = true;
+         }
+      }
       if (f_11537.player != null && f_11537.isSameThread()
             && (event.packet() instanceof net.minecraft.network.protocol.game.ServerboundUseItemPacket
                 || event.packet() instanceof net.minecraft.network.protocol.game.ServerboundUseItemOnPacket)) {
@@ -2352,6 +2375,13 @@ public boolean m_1111() {
    }
 
    private void resetObservedMovement() {
+      this.wallHitFeedback.reset();
+      this.wallHitV3.reset();
+      this.wallV3OutgoingStop = null;
+      this.wallV3StopAccepted = false;
+      this.wallV3AttackTarget = -1;
+      this.wallV3AttackAccepted = false;
+      this.wallV3Boundary = 0;
       this.observedMovementPlayer = null;
       this.observedMovementConnection = null;
       this.observedMovementLevel = null;
@@ -2367,7 +2397,7 @@ public boolean m_1111() {
       if (this.usesSentAttackRotation() && this.targetEntity != null && f_11537.player != null
          && !DimasikClient.m_9057().m_9049().m_2801().m_3460().m_776()) {
           this.ensureObservedMovementContext();
-          if (this.rotationModes.m_7568(ROTATION_FUNTIME_SNAP) || this.rotationModes.m_7568(ROTATION_FT_TEST)
+          if (this.steeringElytra() || this.f_738.m_7145(WALL_HITS_V2) || this.f_738.m_7145(WALL_HITS_V3) || this.f_738.m_7145(WALL_HITS_V4) || this.rotationModes.m_7568(ROTATION_FUNTIME_SNAP) || this.rotationModes.m_7568(ROTATION_FT_TEST)
                 || this.rotationModes.m_7568(ROTATION_FT_NEW)
                 || this.usesZenithRotation() || this.rotationModes.m_7568(ROTATION_HOLY_WORLD) || this.rotationModes.m_7568(ROTATION_NEURO_V2)) {
             // sendPosition may emit no look packet, or another module may cancel it.
@@ -2394,6 +2424,20 @@ public boolean m_1111() {
          this.funtimeSentTick = f_11537.player.tickCount;
          neuroViewTarget = rotationModes.m_7568(ROTATION_NEURO) ? targetEntity : null;
          neuroViewBox = neuroViewTarget == null ? null : neuroViewTarget.getBoundingBox();
+         // A fast glide can cover most of the attack range before the next tick.
+         var modules = DimasikClient.m_9057().m_9049().m_2801();
+         ElytraTarget flight = modules.m_3574();
+         boolean approach = this.m_776() && this.steeringElytra() && !flight.isResolverRetreating();
+         boolean inRange = approach && flight.inReach(this.targetEntity, this.funtimeSentEyePosition, this.getAttackReach());
+         boolean retryWall = this.f_738.m_7145(WALL_HITS_V3) && this.wallHitV3.hasPending();
+         if (this.m_776() && (inRange || retryWall) && !modules.m_3548().handlesSlowFalling()
+               && !this.akbExperiment.isPending()) {
+            this.tryAttack(this.funtimeSentRotation, this.funtimeSentEyePosition);
+         }
+         // A missed or uncharged pass should not keep steering down into the floor.
+         if (approach && !flight.isResolverRetreating() && flight.needsPullUp()) {
+            this.beginElytraRetreat();
+         }
       }
    }
 
@@ -2455,15 +2499,22 @@ public boolean m_1111() {
             f_11537.player.isSprinting(), f_11537.player.wasSprinting));
    }
 
+   private boolean useNeuroAirStuckFallback() {
+      return this.m_776() && this.neuroAirStuck.m_8768() && this.rotationModes.m_7568(ROTATION_NEURO_V2)
+         && f_11537.player != null && DimasikClient.m_9057().m_9049().m_2801().m_3590().isSpookyFrozen();
+   }
+
    private boolean usesSentAttackRotation() {
-      return usesZenithRotation() || this.rotationModes.m_7568(ROTATION_HOLY_WORLD) || this.rotationModes.m_7568(ROTATION_NEURO) || this.rotationModes.m_7568(ROTATION_NEURO_V2) || this.rotationModes.m_7568(ROTATION_FUNTIME_SNAP) || this.rotationModes.m_7568(ROTATION_MAIN_BL_TEST)
+      if (this.steeringElytra()) return true;
+      return this.f_738.m_7145(WALL_HITS_V2) || this.f_738.m_7145(WALL_HITS_V3) || this.f_738.m_7145(WALL_HITS_V4) || usesZenithRotation() || this.rotationModes.m_7568(ROTATION_HOLY_WORLD) || this.rotationModes.m_7568(ROTATION_NEURO) || this.rotationModes.m_7568(ROTATION_NEURO_V2) || this.rotationModes.m_7568(ROTATION_FUNTIME_SNAP) || this.rotationModes.m_7568(ROTATION_MAIN_BL_TEST)
             || this.rotationModes.m_7568(ROTATION_FT_TEST)
             || this.rotationModes.m_7568(ROTATION_FT_NEW)
             || this.rotationModes.m_7568(ROTATION_SPOOKY)
             || this.rotationModes.m_7568(ROTATION_SPOOKY_DUEL)
             || this.rotationModes.m_7568(ROTATION_SPOOKY_ANKA)
             || this.rotationModes.m_7568(ROTATION_SPOOKY_TEST)
-            || this.rotationModes.m_7568(ROTATION_SP2);
+            || this.rotationModes.m_7568(ROTATION_SP2)
+            || this.rotationModes.m_7568(ROTATION_SPOOKY_TIME);
    }
 
    public boolean isReallyWorldAttackReady() {
@@ -2519,7 +2570,236 @@ public boolean m_1111() {
       }
    }
 
+   private void onWallDamage(AntiServerSwapEvent event) {
+      if (event.m_1581() || !(event.m_5619() instanceof ClientboundDamageEventPacket damage)) return;
+      var connection = f_11537.getConnection();
+      var level = f_11537.level;
+      f_11537.execute(() -> {
+         if (this.m_776() && connection == f_11537.getConnection() && level == f_11537.level) {
+            this.wallHitFeedback.damage(damage.entityId(), damage.sourceCauseId(), damage.sourceDirectId());
+         }
+      });
+   }
+
+   private Vec3 wallHitPoint(Vector2f sentRotation, Vec3 sentEye) {
+      if (sentEye == null || sentRotation == null || f_11537.player == null || this.targetEntity == null
+            || !this.targetEntity.isAlive() || this.targetEntity.level() != f_11537.level) return null;
+      return HitboxAimPoint.rayIntersection(sentEye, sentRotation, this.targetEntity.getBoundingBox(),
+         Math.min(this.getAttackReach(), f_11537.player.entityInteractionRange())).orElse(null);
+   }
+
+   /** Prepare against the sent ray, then wait for a normal outgoing movement boundary. */
+   private boolean prepareWallHitV3(Vector2f sentRotation, Vec3 sentEye, boolean maySend) {
+      if (!this.f_738.m_7145(WALL_HITS_V3)) return true;
+      Vec3 hit = this.wallHitPoint(sentRotation, sentEye);
+      if (hit == null || f_11537.gameMode == null || f_11537.level == null) {
+         this.wallHitV3.clear();
+         return false;
+      }
+      var obstruction = f_11537.level.clip(new ClipContext(sentEye, hit,
+         ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, f_11537.player));
+      if (obstruction.getType() == HitResult.Type.MISS) {
+         this.wallHitV3.clear();
+         return true;
+      }
+      var player = f_11537.player;
+      var level = f_11537.level;
+      var connection = f_11537.getConnection();
+      var modules = DimasikClient.m_9057().m_9049().m_2801();
+      BlockPos block = obstruction.getBlockPos();
+      var state = level.getBlockState(block);
+      if (connection == null || modules.m_3590().m_776() || modules.m_3460().m_776()
+            || f_11537.gameMode.isDestroying() || player.isSpectator()
+            || !level.getWorldBorder().isWithinBounds(block) || state.isAir()
+            || state.getDestroySpeed(level, block) < 0.0F
+            || sentEye.distanceToSqr(obstruction.getLocation()) > Math.pow(player.blockInteractionRange(), 2)) {
+         this.wallHitV3.clear();
+         return false;
+      }
+      var target = this.targetEntity;
+      var key = new WallV3Block(block, state);
+      int tick = player.tickCount;
+      WallHitV3.Phase phase = this.wallHitV3.phase(player, connection, level, target, key, tick, this.wallV3Boundary);
+      if (phase == WallHitV3.Phase.READY) return true;
+      if (phase == WallHitV3.Phase.WAIT || !maySend) return false;
+
+      this.wallHitV3.attempted(tick);
+      long boundary = this.wallV3Boundary;
+      this.wallV3StopAccepted = false;
+      try {
+         ((MultiPlayerGameModeMixin)f_11537.gameMode).startPrediction$skadi(level, sequence -> {
+            this.wallV3OutgoingStop = new ServerboundPlayerActionPacket(
+               Action.STOP_DESTROY_BLOCK, block, obstruction.getDirection(), sequence);
+            return this.wallV3OutgoingStop;
+         });
+      } finally {
+         this.wallV3OutgoingStop = null;
+      }
+      if (this.wallV3StopAccepted && f_11537.player == player && f_11537.level == level
+            && f_11537.getConnection() == connection && this.targetEntity == target && target.isAlive()) {
+         this.wallHitV3.arm(player, connection, level, target, key, tick, boundary);
+      }
+      return false;
+   }
+
+   private boolean sendWallHitV3Attack(LivingEntity target) {
+      this.wallV3AttackTarget = target.getId();
+      this.wallV3AttackAccepted = false;
+      try {
+         f_11537.gameMode.attack(f_11537.player, target);
+         return this.wallV3AttackAccepted;
+      } finally {
+         this.wallV3AttackTarget = -1;
+      }
+   }
+
+   /** V4: position spoofer — sends a shifted position with clear LOS before attacking. */
+   private boolean prepareWallHitV4(Vector2f sentRotation, Vec3 sentEye, boolean maySend) {
+      if (!this.f_738.m_7145(WALL_HITS_V4)) return true;
+      if (!maySend) return true;
+      if (sentEye == null || sentRotation == null || f_11537.player == null || f_11537.level == null
+            || this.targetEntity == null || !this.targetEntity.isAlive()
+            || f_11537.getConnection() == null) return true;
+      Vec3 hit = this.wallHitPoint(sentRotation, sentEye);
+      if (hit == null) return true;
+      if (f_11537.level.clip(new ClipContext(sentEye, hit,
+            ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, f_11537.player)).getType() == HitResult.Type.MISS) {
+         return true;
+      }
+      Vec3 spoofEye = this.findSpoofPosition(sentEye);
+      if (spoofEye == null) return true;
+      double eyeH = f_11537.player.getEyeHeight();
+      f_11537.getConnection().send(new ServerboundMovePlayerPacket.PosRot(
+         spoofEye.x, spoofEye.y - eyeH, spoofEye.z,
+         sentRotation.x, sentRotation.y,
+         f_11537.player.onGround(), f_11537.player.horizontalCollision));
+      return true;
+   }
+
+   private Vec3 findSpoofPosition(Vec3 eye) {
+      AABB box = this.targetEntity.getBoundingBox();
+      double reach = Math.min(this.getAttackReach(), f_11537.player.entityInteractionRange());
+      double reachSq = reach * reach;
+      Vec3 targetCenter = box.getCenter();
+      Vec3 best = null;
+      double bestDistSq = Double.MAX_VALUE;
+      for (double dy = -1.0; dy <= 1.0; dy += 0.5) {
+         for (double dx = -1.5; dx <= 1.5; dx += 0.3) {
+            for (double dz = -1.5; dz <= 1.5; dz += 0.3) {
+               if (dx == 0.0 && dz == 0.0 && dy == 0.0) continue;
+               Vec3 candidate = eye.add(dx, dy, dz);
+               double distSq = dx * dx + dz * dz + dy * dy;
+               if (distSq >= bestDistSq) continue;
+               if (candidate.distanceToSqr(targetCenter) > reachSq) continue;
+               BlockPos feetPos = BlockPos.containing(candidate.x, candidate.y - f_11537.player.getEyeHeight(), candidate.z);
+               var feetState = f_11537.level.getBlockState(feetPos);
+               boolean feetPassable = feetState.isAir()
+                     || feetState.getCollisionShape(f_11537.level, feetPos).isEmpty()
+                     || this.isPassableDoorOrGate(feetState);
+               if (!feetPassable) continue;
+               Vec3 clipTarget = AuraUtils.m_1307(candidate, box);
+               if (candidate.distanceToSqr(clipTarget) > reachSq) continue;
+               if (f_11537.level.clip(new ClipContext(candidate, clipTarget,
+                     ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, f_11537.player)).getType() == HitResult.Type.MISS) {
+                  best = candidate;
+                  bestDistSq = distSq;
+               }
+            }
+         }
+      }
+      return best;
+   }
+
+   private boolean isPassableDoorOrGate(net.minecraft.world.level.block.state.BlockState state) {
+      var block = state.getBlock();
+      if (block instanceof net.minecraft.world.level.block.DoorBlock) {
+         return state.getValue(net.minecraft.world.level.block.DoorBlock.OPEN);
+      }
+      if (block instanceof net.minecraft.world.level.block.FenceGateBlock) {
+         return state.getValue(net.minecraft.world.level.block.FenceGateBlock.OPEN);
+      }
+      if (block instanceof net.minecraft.world.level.block.TrapDoorBlock) {
+         return state.getValue(net.minecraft.world.level.block.TrapDoorBlock.OPEN);
+      }
+      return false;
+   }
+
+   private boolean performAuraAttack(Vector2f sentRotation, Vec3 sentEye, Vec3 ftTestHit) {
+      if (this.f_738.m_7145(WALL_HITS_V4)) {
+         var target = this.targetEntity;
+         var connection = f_11537.getConnection();
+         int attackerId = f_11537.player.getId();
+         boolean attacked = this.performAuraAttack(ftTestHit);
+         if (attacked && f_11537.getConnection() == connection && this.targetEntity == target) {
+            this.wallHitFeedback.attempted(target.getId(), attackerId, System.nanoTime());
+         }
+         return attacked;
+      }
+      if (this.f_738.m_7145(WALL_HITS_V3)) {
+         if (!this.prepareWallHitV3(sentRotation, sentEye, false)) return false;
+         Vec3 hit = this.wallHitPoint(sentRotation, sentEye);
+         if (hit == null) return false;
+         boolean throughWall = f_11537.level.clip(new ClipContext(sentEye, hit,
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, f_11537.player)).getType() != HitResult.Type.MISS;
+         if (!throughWall) return this.performAuraAttack(ftTestHit);
+         var target = this.targetEntity;
+         var player = f_11537.player;
+         var level = f_11537.level;
+         var connection = f_11537.getConnection();
+         int attackerId = player.getId();
+         boolean attacked = this.performAuraAttack(ftTestHit, () ->
+            f_11537.player == player && f_11537.level == level && f_11537.getConnection() == connection
+               && this.targetEntity == target && this.prepareWallHitV3(sentRotation, sentEye, false));
+         if (attacked && f_11537.getConnection() == connection && this.targetEntity == target) {
+            this.wallHitFeedback.attempted(target.getId(), attackerId, System.nanoTime());
+         }
+         return attacked;
+      }
+      if (!this.f_738.m_7145(WALL_HITS_V2)) return this.performAuraAttack(ftTestHit);
+      Vec3 hit = this.wallHitPoint(sentRotation, sentEye);
+      if (hit == null) return false;
+      Vec3 eye = sentEye != null ? sentEye : f_11537.player.getEyePosition();
+      var obstruction = f_11537.level.clip(new ClipContext(eye, hit,
+         ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, f_11537.player));
+      if (obstruction.getType() == HitResult.Type.MISS) return this.performAuraAttack(ftTestHit);
+      var modules = DimasikClient.m_9057().m_9049().m_2801();
+      if (modules.m_3590().m_776() || modules.m_3460().m_776()) return false;
+      var connection = f_11537.getConnection();
+      if (connection == null) return false;
+      BlockPos block = obstruction.getBlockPos();
+      Direction face = obstruction.getDirection();
+      if (f_11537.gameMode.isDestroying() || f_11537.player.isSpectator()
+            || !f_11537.level.getWorldBorder().isWithinBounds(block)
+            || f_11537.level.getBlockState(block).getDestroySpeed(f_11537.level, block) < 0.0F
+            || eye.distanceToSqr(obstruction.getLocation()) > Math.pow(f_11537.player.blockInteractionRange(), 2)) return false;
+      var target = this.targetEntity;
+      int attackerId = f_11537.player.getId();
+      // Complete the block-action sequence before attacking, as the original wall mode does.
+      // Each predicted action gets its own sequence number. Abort only an unfinished cycle.
+      boolean destroyFinished = false;
+      try {
+         ((MultiPlayerGameModeMixin)f_11537.gameMode).startPrediction$skadi(f_11537.level,
+            sequence -> new ServerboundPlayerActionPacket(Action.START_DESTROY_BLOCK, block, face, sequence));
+         ((MultiPlayerGameModeMixin)f_11537.gameMode).startPrediction$skadi(f_11537.level,
+            sequence -> new ServerboundPlayerActionPacket(Action.STOP_DESTROY_BLOCK, block, face, sequence));
+         destroyFinished = true;
+         boolean attacked = this.performAuraAttack(ftTestHit);
+         if (attacked && f_11537.getConnection() == connection && this.targetEntity == target) {
+            this.wallHitFeedback.attempted(target.getId(), attackerId, System.nanoTime());
+         }
+         return attacked;
+      } finally {
+         if (!destroyFinished && f_11537.getConnection() == connection) {
+            connection.send(new ServerboundPlayerActionPacket(Action.ABORT_DESTROY_BLOCK, block, face));
+         }
+      }
+   }
+
    private boolean performAuraAttack(Vec3 ftTestHit) {
+      return this.performAuraAttack(ftTestHit, null);
+   }
+
+   private boolean performAuraAttack(Vec3 ftTestHit, BooleanSupplier beforeWallAttack) {
       var player = f_11537.player;
       var connection = f_11537.getConnection();
       var target = this.targetEntity;
@@ -2537,11 +2817,20 @@ public boolean m_1111() {
                player.wasSprinting = false;
                if (connection != null) connection.send(new ServerboundPlayerCommandPacket(player, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING));
             }
-            f_11537.gameMode.attack(player, target);
-            attacked[0] = true;
-            this.akbExperiment.normalAttackCompleted();
+            if (beforeWallAttack != null) {
+               ((MultiPlayerGameModeMixin)f_11537.gameMode).syncSelectedSlot$drug();
+               if (beforeWallAttack.getAsBoolean()) {
+                  this.wallHitV3.clear();
+                  attacked[0] = this.sendWallHitV3Attack(target);
+               }
+            } else {
+               f_11537.gameMode.attack(player, target);
+               attacked[0] = true;
+            }
+            if (attacked[0]) this.akbExperiment.normalAttackCompleted();
             return;
          }
+         if (beforeWallAttack != null) return;
          attacked[0] = this.akbExperiment.attack(connection, target, player.tickCount, new ReverseKnockbackExperiment.AttackAccess() {
             public float localYaw() { return player.getYRot(); }
             public void localYaw(float yaw) { player.setYRot(yaw); }
@@ -2570,6 +2859,9 @@ public boolean m_1111() {
       }
       if (attacked[0] && this.rotationModes.m_7568(ROTATION_NEURO_V2)) {
          DimasikClient.m_9057().m_9049().m_2813().getToshibaNeuroRotation().recordAttack(target);
+      }
+      if (attacked[0] && this.rotationModes.m_7568(ROTATION_NEURO)) {
+         DimasikClient.m_9057().m_9049().m_2813().getNeuroRotation().onAttack();
       }
       return attacked[0];
    }
@@ -2635,6 +2927,27 @@ public boolean m_1111() {
       return helper != null && helper.m_776()
             && (helper.isSwapped() || (!player.onGround() && player.fallDistance > 0.0F))
             && player.distanceToSqr(this.targetEntity) <= (double)this.getRotationReach() * (double)this.getRotationReach();
+   }
+
+   /**
+    * A real mace dive: a mace in the main hand or anywhere in the hotbar, and a fall higher
+    * than a normal jump. False for ordinary jump crits and when there is no mace to swap to.
+    */
+   public boolean isMaceDive() {
+      var player = f_11537.player;
+      if (player == null || this.targetEntity == null || !this.targetEntity.isAlive()) return false;
+      if (!player.getMainHandItem().is(Items.MACE) && !this.hasMaceInHotbar()) return false;
+      if (player.onGround() || player.fallDistance < 1.5F || player.getDeltaMovement().y >= 0.0) return false;
+      double reach = this.getRotationReach();
+      return player.distanceToSqr(this.targetEntity) <= reach * reach;
+   }
+
+   private boolean hasMaceInHotbar() {
+      var inventory = f_11537.player.getInventory();
+      for (int slot = 0; slot < 9; slot++) {
+         if (inventory.getItem(slot).is(Items.MACE)) return true;
+      }
+      return false;
    }
 
    public boolean isMaceHelperManaging(LivingEntity target) {
@@ -2763,7 +3076,7 @@ public boolean m_1111() {
    }
 
    private boolean hasClearFtLegitAttackRay() {
-      if (!this.rotationModes.m_7568(ROTATION_FT_LEGIT) || this.f_738.m_7145(f_1104)) return true;
+      if (this.steeringElytra() || !this.usesCameraOnlyAim() || this.allowsWallHits()) return true;
       if (this.targetEntity == null || f_11537.player == null || f_11537.level == null) return false;
       Vec3 eye = f_11537.player.getEyePosition();
       Vector2f view = new Vector2f(f_11537.player.getYRot(), f_11537.player.getXRot());
@@ -2816,10 +3129,19 @@ public boolean m_1111() {
 
    private void tryAttack(Vector2f sentRotation, Vec3 sentEyePosition) {
       var modules = DimasikClient.m_9057().m_9049().m_2801();
-      boolean recentUse = f_11537.player != null && this.itemUsePlayer == f_11537.player
+      if (modules.m_3574().isResolverRetreating()) {
+         countNeuro(NeuroAttackResult.OTHER);
+         this.f_791 = false;
+         return;
+      }
+      // «Не бить когда ешь» выключено -> ручное использование предмета (еда, зелья, перлы)
+      // больше не блокирует атаку. Щит как и раньше атаке не мешает.
+      boolean manualUseBlocks = this.f_738.m_7145(f_1019)
+            && f_11537.player != null && !f_11537.player.isBlocking();
+      boolean recentUse = manualUseBlocks && this.itemUsePlayer == f_11537.player
             && (long) f_11537.player.tickCount - this.itemUseTick >= 0
             && (long) f_11537.player.tickCount - this.itemUseTick <= 1;
-      boolean holdingUsedItem = f_11537.player != null && this.itemUsePlayer == f_11537.player
+      boolean holdingUsedItem = manualUseBlocks && this.itemUsePlayer == f_11537.player
             && f_11537.player.isUsingItem();
       if (recentUse || holdingUsedItem || dev.dimasik.client.system.inventory.ItemUseCoordinator.isBusy()
             || modules.m_3479().isUsingBoundItem() || modules.m_3410().isUsingBoundItem()
@@ -2862,18 +3184,20 @@ public boolean m_1111() {
          this.f_791 = false;
          return;
       }
-      boolean funtimeSnap = this.rotationModes.m_7568(ROTATION_FUNTIME_SNAP);
-      boolean ftTest = this.rotationModes.m_7568(ROTATION_FT_TEST);
-      boolean mainBlTest = this.rotationModes.m_7568(ROTATION_MAIN_BL_TEST);
-      boolean spookyAnka = this.rotationModes.m_7568(ROTATION_SPOOKY_ANKA);
-      boolean neuroAim = this.rotationModes.m_7568(ROTATION_NEURO);
-      boolean neuroV2Aim = this.rotationModes.m_7568(ROTATION_NEURO_V2);
-      boolean holyWorld = this.rotationModes.m_7568(ROTATION_HOLY_WORLD);
-      boolean checkHitboxRay = this.usesZenithRotation() || holyWorld || this.rotationModes.m_7568(ROTATION_FT_NEW);
+      // Flight owns the outgoing view. Validate that ray instead of inactive strategy state.
+      boolean resolver = this.steeringElytra();
+      boolean funtimeSnap = !resolver && this.rotationModes.m_7568(ROTATION_FUNTIME_SNAP);
+      boolean ftTest = !resolver && this.rotationModes.m_7568(ROTATION_FT_TEST);
+      boolean mainBlTest = !resolver && this.rotationModes.m_7568(ROTATION_MAIN_BL_TEST);
+      boolean spookyAnka = !resolver && this.rotationModes.m_7568(ROTATION_SPOOKY_ANKA);
+      boolean neuroAim = !resolver && this.rotationModes.m_7568(ROTATION_NEURO);
+      boolean neuroV2Aim = !resolver && this.rotationModes.m_7568(ROTATION_NEURO_V2);
+      boolean holyWorld = !resolver && this.rotationModes.m_7568(ROTATION_HOLY_WORLD);
+      boolean checkHitboxRay = resolver || this.usesZenithRotation() || holyWorld || this.rotationModes.m_7568(ROTATION_FT_NEW);
       // These modes validate the actual outgoing ray below. An interpolated camera ray can
       // still miss during a turn and must not veto the already validated packet rotation.
       boolean checkCameraAim = !funtimeSnap && !ftTest && !mainBlTest && !neuroAim && !neuroV2Aim && !checkHitboxRay
-         && (this.rotationModes.m_7568(ROTATION_FT_LEGIT) || this.m_1140());
+         && !this.f_738.m_7145(WALL_HITS_V3) && !this.f_738.m_7145(WALL_HITS_V4) && (this.usesCameraOnlyAim() || this.m_1140());
       if (this.usesSentAttackRotation() && (sentRotation == null || sentEyePosition == null)) {
          countNeuro(NeuroAttackResult.NO_VIEW);
          this.f_791 = false;
@@ -2891,11 +3215,17 @@ public boolean m_1111() {
             this.f_791 = false;
          } else {
             float var2 = this.getAttackReach();
+            if ((this.f_738.m_7145(WALL_HITS_V2) || this.f_738.m_7145(WALL_HITS_V3) || this.f_738.m_7145(WALL_HITS_V4))
+                  && this.wallHitPoint(sentRotation, sentEyePosition) == null) {
+               countNeuro(NeuroAttackResult.MISS);
+               this.f_791 = false;
+               return;
+            }
             Vec3 ftTestHit = null;
             if (checkHitboxRay) {
                Vec3 hit = HitboxAimPoint.rayIntersection(sentEyePosition, sentRotation,
                      this.targetEntity.getBoundingBox(), var2).orElse(null);
-               if (hit == null || (!this.f_738.m_7145(f_1104)
+               if (hit == null || (!this.allowsWallHits()
                      && f_11537.level.clip(new ClipContext(sentEyePosition, hit, ClipContext.Block.OUTLINE,
                            ClipContext.Fluid.NONE, f_11537.player)).getType() != HitResult.Type.MISS)) {
                   this.f_791 = false;
@@ -2906,38 +3236,41 @@ public boolean m_1111() {
                RotationRegistry registry = DimasikClient.m_9057().m_9049().m_2813();
                if (registry.getActiveRotation() == registry.getFtTestRotation()) {
                   ftTestHit = registry.getFtTestRotation().attackPoint(this.targetEntity, sentEyePosition, sentRotation,
-                        var2, this.f_738.m_7145(f_1104));
+                        var2, this.allowsWallHits());
                }
                if (ftTestHit == null) {
                   this.f_791 = false;
                   return;
                }
             }
-            if (this.rotationModes.m_7568(ROTATION_SPOOKY)
+            boolean wallV3or4 = this.f_738.m_7145(WALL_HITS_V3) || this.f_738.m_7145(WALL_HITS_V4);
+            if (!resolver && this.rotationModes.m_7568(ROTATION_SPOOKY) && !wallV3or4
                   && !DimasikClient.m_9057().m_9049().m_2813().getSpookyRotation()
                         .isAligned(this.targetEntity, sentEyePosition, sentRotation, var2)) {
                this.f_791 = false;
                return;
             }
-            if (this.rotationModes.m_7568(ROTATION_SPOOKY_TEST)
+            if (!resolver && this.rotationModes.m_7568(ROTATION_SPOOKY_TEST) && !wallV3or4
                   && !DimasikClient.m_9057().m_9049().m_2813().getSpookyTestRotation()
                         .isAligned(this.targetEntity, sentEyePosition, sentRotation, var2)) {
                this.f_791 = false;
                return;
             }
             if (funtimeSnap && !DimasikClient.m_9057().m_9049().m_2813().getFuntimeSnapRotation()
-               .canAttack(this.targetEntity, sentEyePosition, sentRotation, var2)) {
+               .canAttack(this.targetEntity, sentEyePosition, sentRotation, var2, wallV3or4)) {
                this.f_791 = false;
                return;
             }
             // Validate the outgoing ray at every distance, even when the generic aim checkbox is off.
-            if (mainBlTest && !DimasikClient.m_9057().m_9049().m_2813().getMainBLTestRotation()
+            if (mainBlTest && !wallV3or4
+                  && !DimasikClient.m_9057().m_9049().m_2813().getMainBLTestRotation()
                   .isAligned(this.targetEntity, sentEyePosition, sentRotation, var2)) {
                this.f_791 = false;
                return;
             }
             if (neuroV2Aim && !DimasikClient.m_9057().m_9049().m_2813().getToshibaNeuroRotation()
-                  .canAttack(this.targetEntity, sentEyePosition, sentRotation, var2, this.f_738.m_7145(f_1104), this.funtimeSentTick)) {
+                  .canAttack(this.targetEntity, sentEyePosition, sentRotation, var2, this.allowsWallHits(),
+                     this.useNeuroAirStuckFallback() ? f_11537.player.tickCount : this.funtimeSentTick)) {
                this.f_791 = false;
                return;
             }
@@ -2945,7 +3278,8 @@ public boolean m_1111() {
             if (neuroAim) {
                var ray = DimasikClient.m_9057().m_9049().m_2813().getNeuroRotation()
                   .attackResult(this.targetEntity, sentEyePosition, sentRotation, var2, this.funtimeSentTick);
-               if (ray != NeuroAttackResult.READY) {
+               if (ray != NeuroAttackResult.READY
+                     && !(ray == NeuroAttackResult.WALL && (this.f_738.m_7145(WALL_HITS_V3) || this.f_738.m_7145(WALL_HITS_V4)))) {
                   if (ray == NeuroAttackResult.MISS) {
                      if (neuroViewTarget != targetEntity || neuroViewBox == null) neuroUnpairedMiss++;
                      else if (HitboxAimPoint.rayIntersection(sentEyePosition, sentRotation, neuroViewBox,
@@ -2976,7 +3310,7 @@ public boolean m_1111() {
                      return;
                   }
                }
-               if (!airStuck360 && !criticals.handlesSlowFalling() && this.tryShieldBreak(sentEyePosition, var2, ftTestHit)) {
+               if (!airStuck360 && !criticals.handlesSlowFalling() && this.tryShieldBreak(sentRotation, sentEyePosition, var2, ftTestHit)) {
                   countNeuro(this.f_791 ? NeuroAttackResult.ATTACK : NeuroAttackResult.SHIELD);
                   return;
                }
@@ -3016,6 +3350,14 @@ public boolean m_1111() {
                      this.f_791 = false;
                      return;
                   }
+                  if (!this.prepareWallHitV3(sentRotation, sentEyePosition, true)) {
+                     this.f_791 = false;
+                     return;
+                  }
+                  if (!this.prepareWallHitV4(sentRotation, sentEyePosition, true)) {
+                     this.f_791 = false;
+                     return;
+                  }
                   // Consume the cooldown only after sprint release succeeds and an attack will be sent.
                   if (!maceAttack && !mainBlTest && !checkAuraReadiness(this.targetEntity,
                         !spookyAnka && this.f_738.m_7145(f_1020),
@@ -3034,7 +3376,7 @@ public boolean m_1111() {
                      return;
                   }
                   Vec3 var4 = f_11537.player.getDeltaMovement();
-                  if (!this.performAuraAttack(ftTestHit)) {
+                  if (!this.performAuraAttack(sentRotation, sentEyePosition, ftTestHit)) {
                      countNeuro(NeuroAttackResult.OTHER);
                      this.f_791 = false;
                      return;
@@ -3044,6 +3386,7 @@ public boolean m_1111() {
                   this.afterZenithHit();
                   this.lastAuraAttackNanos = System.nanoTime();
                   this.auraHitCounter++;
+                  this.beginElytraRetreat();
                   this.mainBlAttackTicks = 0;
                   if (spookyAnka) {
                      DimasikClient.m_9057().m_9049().m_2813().getSpookyAnkaRotation().onAttack();
@@ -3077,7 +3420,7 @@ public boolean m_1111() {
             slot -> inventory.getItem(slot).getItem() instanceof AxeItem);
    }
 
-   private boolean tryShieldBreak(Vec3 sentEye, double reach, Vec3 ftTestHit) {
+   private boolean tryShieldBreak(Vector2f sentRotation, Vec3 sentEye, double reach, Vec3 ftTestHit) {
       int axeSlot = this.findShieldBreakAxe();
       if (axeSlot < 0) return false;
       this.f_791 = false;
@@ -3089,8 +3432,10 @@ public boolean m_1111() {
             && !AuraUtils2.m_6784(f_11537.player.getYRot(), f_11537.player.getXRot(), reach, this.targetEntity, false)) return true;
       if ((this.rotationModes.m_7568(ROTATION_SPOOKY) || this.rotationModes.m_7568(ROTATION_SPOOKY_TEST))
             && !this.prepareLegitSprintAttack()) return true;
+      if (f_11537.player.isBlocking() && !this.f_738.m_7145(f_1023)) return true;
+      if (!this.prepareWallHitV3(sentRotation, sentEye, true)) return true;
+      if (!this.prepareWallHitV4(sentRotation, sentEye, true)) return true;
       if (f_11537.player.isBlocking()) {
-         if (!this.f_738.m_7145(f_1023)) return true;
          f_11537.gameMode.releaseUsingItem(f_11537.player);
       }
       boolean[] attackSent = {false};
@@ -3106,7 +3451,7 @@ public boolean m_1111() {
                   inventorySlot, hotbarSlot, ContainerInput.SWAP, f_11537.player);
          }
          public void attack() {
-            attackSent[0] = Aura.this.performAuraAttack(ftTestHit);
+            attackSent[0] = Aura.this.performAuraAttack(sentRotation, sentEye, ftTestHit);
             if (attackSent[0]) {
                f_11537.player.swing(InteractionHand.MAIN_HAND);
                Aura.this.afterZenithHit();
@@ -3117,6 +3462,7 @@ public boolean m_1111() {
          this.f_791 = true;
          this.lastAuraAttackNanos = System.nanoTime();
          this.auraHitCounter++;
+         this.beginElytraRetreat();
          this.mainBlAttackTicks = 0;
          this.legitSprintReset.reset();
          if (this.rotationModes.m_7568(ROTATION_FUNTIME_SNAP)) {
@@ -3144,15 +3490,24 @@ public boolean m_1111() {
    }
 
    public void m_1175(AuraEvent3 var1) {
+      if (this.steeringElytra()) return;
       if (!usesZenithRotation() && !this.rotationModes.m_7568(ROTATION_FT_TEST)
             && !this.rotationModes.m_7568(ROTATION_SPOOKY)
             && !this.rotationModes.m_7568(ROTATION_SPOOKY_DUEL)
             && !this.rotationModes.m_7568(ROTATION_SPOOKY_ANKA)
             && !this.rotationModes.m_7568(ROTATION_SPOOKY_TEST)
             && !this.rotationModes.m_7568(ROTATION_SP2)
-            && this.m_1027() && !this.f_791) {
+            && !this.rotationModes.m_7568(ROTATION_SPOOKY_TIME)
+            && !this.f_738.m_7145(WALL_HITS_V2) && !this.f_738.m_7145(WALL_HITS_V3) && !this.f_738.m_7145(WALL_HITS_V4) && this.m_1027() && !this.f_791) {
          Vector2f var10000 = var1.m_5615();
          var10000.x = var10000.x + f_994;
+      }
+
+      if (this.targetEntity != null && this.targetEntity.isAlive() && !this.f_767 && this.selectedRotation != null
+            && DimasikClient.m_9057().m_9049().m_2813().getActiveRotation() == this.selectedRotation) {
+         this.lastAimRotation = new Vector2f(var1.m_5615());
+         this.lastAimTarget = this.targetEntity;
+         this.lastAimNanos = System.nanoTime();
       }
    }
 

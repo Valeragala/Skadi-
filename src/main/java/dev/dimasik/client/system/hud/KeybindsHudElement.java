@@ -7,6 +7,7 @@ import dev.dimasik.client.system.event.AhEvent2;
 import dev.dimasik.client.system.inventory.ArmorDurabilityUtils;
 import dev.dimasik.client.system.inventory.ArrowsUtils2;
 import dev.dimasik.client.system.ui.MouseButtonNames;
+import dev.dimasik.client.system.ui.ScreenComponent5;
 import dev.dimasik.client.system.ui.ThemeColorRole;
 import dev.dimasik.client.system.ui.ThemeEditor;
 import dev.dimasik.client.system.visual.AmbienceUtils;
@@ -178,6 +179,10 @@ public class KeybindsHudElement extends HudElement {
             this.m_4012(0.0F);
             this.m_4007(0.0F);
          } else {
+            if (this.usesNebula()) {
+               this.renderNebula(var2);
+               return;
+            }
             float var4 = this.m_3998();
             float var5 = this.m_3993();
             float var6 = 0.0F;
@@ -200,7 +205,7 @@ public class KeybindsHudElement extends HudElement {
             try {
                this.drawPanel(var4, var5, this.f_15397.m_9288(), this.f_15398.m_9288(), f_15424, true);
                float var24 = Math.clamp((this.f_15398.m_9288() - f_15425) / f_15426, 0.0F, 1.0F);
-               if (var24 > f_15427) {
+               if (!this.usesVolt() && var24 > f_15427) {
                   int var11 = AmbienceUtils.m_2306(
                      AmbienceUtils.m_2312(
                         this.hudColor(ThemeColorRole.MAIN),
@@ -273,6 +278,8 @@ public class KeybindsHudElement extends HudElement {
                      float keyY = var17 + f_15449 + var19;
                      if (this.usesAmber()) {
                         ArrowsUtils2.m_5199(keyX - 4.0F, keyY - 1.0F, keyWidth + 8.0F, 16.0F, 2.0F, 0xFF372F26);
+                     } else if (this.usesVolt()) {
+                        ArrowsUtils2.m_5199(keyX - 5.0F, keyY - 1.5F, keyWidth + 10.0F, 16.0F, 4.0F, HudAppearance.VOLT_KEY);
                      }
                      ArrowsUtils2.m_5186(
                         ArmorDurabilityUtils.m_9588(),
@@ -311,6 +318,43 @@ public class KeybindsHudElement extends HudElement {
             this.m_4012(this.f_15397.m_9288());
             this.m_4007(this.f_15398.m_9288());
          }
+      }
+   }
+
+   private void renderNebula(List<KeybindsHudElement.BKlM91oVq4JbHufi> binds) {
+      ScreenComponent5 font = ArmorDurabilityUtils.m_9588();
+      ScreenComponent5 icons = ArmorDurabilityUtils.m_9591();
+      int count = binds.size();
+      float width = 140.0F;
+      for (KeybindsHudElement.BKlM91oVq4JbHufi bind : binds) {
+         width = Math.max(width, 34.0F + AimbotComponent5.m_4847(font, bind.name(), 13) + 14.0F
+            + NebulaHud.capsuleWidth(font, MouseButtonNames.m_9251(bind.key()), 11) + 8.0F);
+      }
+      float height = NebulaHud.listHeight(count, NebulaHud.ROW);
+      float x = this.m_3998();
+      float y = this.m_3993();
+      this.m_4012(width);
+      this.m_4007(height);
+      AimbotComponent5.m_4864(255.0F * this.f_15399.m_9288());
+      this.m_4013();
+      ArrowsUtils2.m_5201(font, icons);
+      try {
+         NebulaHud.header(x, y, width, f_15436, f_15439, Integer.toString(count));
+         if (count > 0) {
+            NebulaHud.body(x, NebulaHud.bodyTop(y), width, height - NebulaHud.HEADER - NebulaHud.GAP);
+            for (int i = 0; i < count; i++) {
+               KeybindsHudElement.BKlM91oVq4JbHufi bind = binds.get(i);
+               float center = NebulaHud.rowTop(y, i, NebulaHud.ROW) + NebulaHud.ROW * 0.5F;
+               ArrowsUtils2.m_5186(icons, bind.icon(), x + 10.0F, NebulaHud.textY(center, 12) + 0.5F, 12, NebulaHud.rowTone(i, count));
+               ArrowsUtils2.m_5186(font, bind.name(), x + 28.0F, NebulaHud.textY(center, 13), 13, HudAppearance.NEBULA_TEXT);
+               NebulaHud.capsule(font, MouseButtonNames.m_9251(bind.key()), x + width - 7.0F, center, 11, HudAppearance.NEBULA_TEXT,
+                  NebulaHud.CAPSULE);
+            }
+         }
+      } finally {
+         ArrowsUtils2.m_5193(font, icons);
+         AimbotComponent5.m_4844();
+         this.m_4005();
       }
    }
 

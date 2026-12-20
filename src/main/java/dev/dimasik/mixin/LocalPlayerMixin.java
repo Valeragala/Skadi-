@@ -4,6 +4,8 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.mojang.authlib.GameProfile;
 import dev.dimasik.client.DimasikClient;
 import dev.dimasik.client.module.combat.Criticals;
+import dev.dimasik.client.module.movement.NoSlow;
+import dev.dimasik.client.system.bot.gui.BotControlScreen;
 import dev.dimasik.client.system.movement.FlyEvent;
 import dev.dimasik.client.system.event.AhEvent3;
 import dev.dimasik.client.system.combat.AimbotEvent;
@@ -16,6 +18,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -109,9 +112,21 @@ public abstract class LocalPlayerMixin extends AbstractClientPlayer {
 
    @ModifyExpressionValue(method = "modifyInput", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;itemUseSpeedMultiplier()F"))
    private float modifyItemSlowdown(float var1) {
-      NoSlowEvent var2 = new NoSlowEvent();
+      NoSlowEvent var2 = new NoSlowEvent(var1);
       DimasikClient.m_9057().m_9051().m_9708(var2);
-      return var2.m_1581() ? 1.0F : var1;
+      return var2.resolveMultiplier();
+   }
+
+   // The used item's use_effects metadata also carries canSprint, which blocks sprinting while the
+   // item is in use. NoSlow Metadata mode spoofs that flag so the removed slowdown is not undone by
+   // losing sprint speed.
+   @Inject(method = "isSlowDueToUsingItem", at = @At("HEAD"), cancellable = true)
+   private void noSlowMetadataSprint(CallbackInfoReturnable<Boolean> callback) {
+      if (DimasikClient.m_9057() == null) return;
+      NoSlow noSlow = DimasikClient.m_9057().m_9049().m_2801().m_3512();
+      if (noSlow != null && noSlow.metadataKeepsSprint()) {
+         callback.setReturnValue(false);
+      }
    }
 
    @ModifyExpressionValue(method = "aiStep", at = @At(value = "INVOKE",
@@ -192,10 +207,12 @@ public abstract class LocalPlayerMixin extends AbstractClientPlayer {
 
    @Inject(method = "applyInput", at = @At("HEAD"), cancellable = true)
    private void cancelinput(CallbackInfo var1) {
-      if (DimasikClient.m_9057() != null && (DimasikClient.m_9057().m_9049().m_2801().m_3460().m_776()
+      boolean botControls = BotControlScreen.isControlContextActive();
+      if (botControls || DimasikClient.m_9057() != null && (DimasikClient.m_9057().m_9049().m_2801().m_3460().m_776()
             || DimasikClient.m_9057().m_9049().m_2801().m_3590().blocksMovementInput())) {
          LocalPlayer var2 = (LocalPlayer)(Object)this;
          var2.input.keyPresses = Input.EMPTY;
+         if (botControls) var2.input.moveVector = Vec2.ZERO;
          var2.xxa = 0.0F;
          var2.zza = 0.0F;
          var2.yya = 0.0F;

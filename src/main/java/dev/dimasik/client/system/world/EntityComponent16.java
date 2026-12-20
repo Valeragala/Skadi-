@@ -29,6 +29,11 @@ public final class EntityComponent16 {
    private final CheckboxSetting f_35243;
    private final CheckboxSetting f_35244;
    private final CheckboxSetting f_35245;
+   private final CheckboxSetting simpleTag;
+
+   public boolean simpleTag() {
+      return this.simpleTag != null && this.simpleTag.m_8768();
+   }
    private final CheckboxSetting f_35246;
    private final CheckboxSetting f_35247;
    private final CheckboxSetting f_35248;
@@ -300,9 +305,11 @@ public final class EntityComponent16 {
       this.f_35243 = this.m_9641(new CheckboxSetting(f_35271, var4));
       this.f_35244 = this.m_9641(new CheckboxSetting(f_35272, true));
       if (var3 == EntityComponent16.Class_9rSCnGK5awbHdLno.PLAYER) {
+         this.simpleTag = this.m_9641(new CheckboxSetting("Простой ник", false).m_822(this.f_35244::m_8768));
          this.f_35245 = this.m_9641(new CheckboxSetting(f_35273, true));
          this.f_35246 = this.m_9641(new CheckboxSetting(f_35274, false).m_822(this.f_35245::m_8768));
       } else {
+         this.simpleTag = null;
          this.f_35245 = null;
          this.f_35246 = null;
       }

@@ -1,6 +1,7 @@
 package dev.dimasik.mixin;
 
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
+import net.minecraft.core.BlockPos;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.prediction.PredictiveAction;
 import net.minecraft.world.item.ItemStack;
@@ -10,6 +11,9 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 
 @Mixin(MultiPlayerGameMode.class)
 public interface MultiPlayerGameModeMixin {
+   @Accessor("destroyBlockPos")
+   BlockPos skadi$getDestroyBlockPos();
+
    @Invoker("ensureHasSentCarriedItem")
    void syncSelectedSlot$drug();
 

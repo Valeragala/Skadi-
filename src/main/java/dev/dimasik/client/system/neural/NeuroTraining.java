@@ -7,425 +7,473 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import java.io.IOException;
-import java.nio.file.*;
-import java.util.Locale;
-import java.util.concurrent.*;
 
-/** Client-thread capture and profile management; training uses a private worker and publishes only saved models. */
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Records manual fighting and trains the Neuro model from it, all on this machine.
+ *
+ * <p>Recording stores raw ticks: where the camera looked, where the eyes were, which hitbox was in
+ * front and when the player hit. Training derives the features and labels from that, so a recording
+ * stays useful even if the feature layout changes later.
+ *
+ * <p>Capture runs on the client thread; training runs on one daemon worker and only publishes a
+ * model once it has been written to disk.
+ */
 public final class NeuroTraining {
     private static final NeuroTraining INSTANCE = new NeuroTraining();
     public static NeuroTraining get() { return INSTANCE; }
+
+    /** A target has to be this close and roughly in front to count as the one being fought. */
+    private static final double PICK_RANGE = 8.0;
+    private static final double PICK_CONE_DEGREES = 45.0;
+    private static final double KEEP_CONE_DEGREES = 100.0;
+
     private final Path directory = FabricLoader.getInstance().getConfigDir().resolve("skadi/neuro");
-    private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
-        Thread thread = new Thread(r, "Skadi-Neuro-Training"); thread.setDaemon(true); return thread;
+    private final Path records = directory.resolve("records");
+    private final Path models = directory.resolve("models");
+    private final ExecutorService worker = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "Skadi-Neuro-Training");
+        thread.setDaemon(true);
+        return thread;
     });
+
     private String profile = "default";
-    private volatile NeuroData.Model model;
-    private boolean initialized, training, defaultPendingTraining;
-    private NeuroFrameRecording recorder;
-    private int frameNumber;
-    private long previousFrame;
-    private Vec3 currentTargetVelocity, currentPlayerVelocity;
-    private LivingEntity observedPlayer;
-    private static final int HIT_WINDOW_TICKS = 20;
-    private int lastAttackTick;
+    private volatile NeuroModel model;
+    private boolean initialized;
+    private volatile boolean training;
+
+    private String recording;
+    private final List<NeuroFrame> frames = new ArrayList<>();
+    private LivingEntity held;
+    private boolean pendingAttack;
     private Entity manualAttack;
-    private int selectionTick = Integer.MIN_VALUE;
-    private Object selectionWorld;
-    private LivingEntity target;
-    private final NeuroCaptureSequence sequence = new NeuroCaptureSequence();
-    private Object velocityWorld;
-    private LivingEntity velocityTarget;
-    private Vec3 previousTargetVelocity;
-    private Vec3 previousPlayerVelocity;
-    private int velocityTick = Integer.MIN_VALUE;
+    private int lastCaptureTick = Integer.MIN_VALUE;
     private long lastHud;
     private String captureStatus = "Остановлено";
-    private volatile String pythonProgress;
+    private String lastReport;
+    private boolean pendingTraining;
+
+    // ------------------------------------------------------------------ lifecycle
 
     public void initialize() {
         if (initialized) return;
         initialized = true;
         try {
-            if (Files.exists(directory.resolve("active.txt")))
-                profile = NeuroData.profile(Files.readString(directory.resolve("active.txt")).trim());
-            if (Files.exists(modelPath(profile))) model = NeuroData.loadModel(modelPath(profile));
+            Files.createDirectories(records);
+            Files.createDirectories(models);
+            Path active = directory.resolve("active.txt");
+            if (Files.exists(active)) profile = NeuroData.profile(Files.readString(active).trim());
+            if (Files.isRegularFile(modelPath(profile))) model = NeuroData.loadModel(modelPath(profile));
         } catch (IOException | IllegalArgumentException ex) {
             System.err.println("[Neuro] Не удалось загрузить профиль: " + ex.getMessage());
         }
-        ZenithTraining.get().initialize();
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
-            try { closeRecorder(); } catch (IOException ex) { System.err.println("[Neuro] " + ex.getMessage()); }
+            if (recording != null) {
+                try { NeuroRecordFile.write(recordPath(recording), new ArrayList<>(frames)); }
+                catch (IOException ex) { System.err.println("[Neuro] " + ex.getMessage()); }
+            }
             worker.shutdownNow();
         });
     }
 
-    public boolean isRecording() { return recorder != null; }
-    public boolean isBusy() { return training || isRecording(); }
-    public boolean hasDefaultPendingTraining() { return defaultPendingTraining; }
-    public int startDefault() {
-        int started = start("capture_" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 12));
-        if (started == 1) defaultPendingTraining = true;
-        return started;
-    }
-    public boolean hasModel() { return model != null; }
-    public NeuroData.Model model() { return model; }
-    private Path samplesPath(String name) { return directory.resolve(name + ".samples"); }
-    private Path framesPath(String name) { return directory.resolve(name + ".frames"); }
-    private NeuroFrameRecording.Info recordingInfo(String name) throws IOException {
-        return NeuroFrameRecording.info(samplesPath(name), framesPath(name));
-    }
-    private Path trainingPath(String name) {
-        return Files.isDirectory(framesPath(name)) ? framesPath(name) : samplesPath(name);
-    }
-    private Path modelPath(String name) { return directory.resolve(name + ".model"); }
+    private Path recordPath(String name) { return records.resolve(name + ".csv"); }
+    private Path modelPath(String name) { return models.resolve(name + ".model"); }
 
     private void notifyUser(String message) {
         Minecraft.getInstance().execute(() -> AiTesterUtils.m_6731("[Neuro] " + message));
     }
 
-    private void resetObservation() {
-        target = null;
-        observedPlayer = null;
-        selectionWorld = null;
-        selectionTick = Integer.MIN_VALUE;
-        currentPlayerVelocity = currentTargetVelocity = null;
-        sequence.reset();
-        velocityWorld = null;
-        velocityTarget = null;
-        previousTargetVelocity = null;
-        previousPlayerVelocity = null;
-        velocityTick = Integer.MIN_VALUE;
-    }
-
     private void rememberProfile(String name) throws IOException {
         Files.createDirectories(directory);
-        Path temp = Files.createTempFile(directory, "active-", ".tmp");
-        try { Files.writeString(temp, name); NeuroData.replace(temp, directory.resolve("active.txt")); }
-        finally { Files.deleteIfExists(temp); }
+        Path temporary = Files.createTempFile(directory, "active-", ".tmp");
+        try { Files.writeString(temporary, name); NeuroData.replace(temporary, directory.resolve("active.txt")); }
+        finally { Files.deleteIfExists(temporary); }
+    }
+
+    public boolean isRecording() { return recording != null; }
+    public boolean isBusy() { return training || isRecording(); }
+    public boolean hasModel() { return model != null; }
+    public NeuroModel model() { return model; }
+    public boolean hasDefaultPendingTraining() { return pendingTraining; }
+    public String profile() { return profile; }
+
+    private boolean otherSystemBusy() {
+        return dev.dimasik.client.system.neural.v2.NeuroTraining.anyBusy();
+    }
+
+    // ------------------------------------------------------------------ recording
+
+    public int startDefault() {
+        int started = start("capture_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
+        if (started == 1) pendingTraining = true;
+        return started;
     }
 
     public int start(String name) {
-        if (training || isRecording() || (ZenithTraining.get().isBusy() || dev.dimasik.client.system.neural.v2.NeuroTraining.get().isBusy())) { notifyUser("Сначала останови запись или дождись обучения."); return 0; }
+        if (isBusy() || otherSystemBusy()) { notifyUser("Сначала останови запись или дождись обучения."); return 0; }
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) { notifyUser("Сначала зайди в мир."); return 0; }
         try {
             String selected = NeuroData.profile(name == null ? profile : name);
-            NeuroData.Model next = null;
-            if (Files.exists(modelPath(selected))) {
-                try { next = NeuroData.loadModel(modelPath(selected)); }
-                catch (IOException ex) {
-                    // An old v1 model must not block recording the v2 data set that replaces it.
-                    notifyUser("Модель " + selected + " несовместима; после записи обучи её заново.");
-                }
-            }
-            // Open successfully before changing the active profile or disabling Aura.
-            Path legacySamples = NeuroData.preserveLegacySamples(samplesPath(selected));
-            NeuroFrameRecording opened = new NeuroFrameRecording(samplesPath(selected), framesPath(selected));
-            try { rememberProfile(selected); } catch (IOException ex) { opened.close(); throw ex; }
-            profile = selected; model = next; recorder = opened;
+            Files.createDirectories(records);
+            rememberProfile(selected);
+            profile = selected;
+            recording = selected;
+            frames.clear();
+            held = null;
+            pendingAttack = false;
+            lastCaptureTick = Integer.MIN_VALUE;
+            captureStatus = "Дерись вручную";
             Aura aura = DimasikClient.m_9057().m_9049().m_2801().m_3576();
             if (aura.m_776()) aura.m_777();
             var manager = DimasikClient.m_9057().m_9052().m_6342();
             manager.releaseKeepingView(manager.getActiveStrategy());
-            resetObservation(); captureStatus = "Ударь живую цель вручную";
-            if (legacySamples != null) notifyUser("Старые несовместимые семплы сохранены: " + legacySamples.getFileName()
-                + ". Начата новая запись; старые данные нельзя смешивать с новой моделью.");
-            notifyUser("Запись " + profile + " начата; семплов: " + recorder.count()
-                + ". Aura выключена: наводись вручную. .neuro save <имя> — остановить, обучить и сохранить модель.");
+            notifyUser("Запись §e" + selected + "§r начата. Дерись сам: Aura выключена, пишется только ручной аим по цели."
+                + " .neuro save <имя> — остановить, обучить и сохранить модель.");
             return 1;
         } catch (IOException | IllegalArgumentException ex) { notifyUser(ex.getMessage()); return 0; }
     }
 
-    private long closeRecorder() throws IOException {
-        if (recorder == null) return 0;
-        NeuroFrameRecording closing = recorder; recorder = null;
-        long count = closing.count();
-        try { closing.close(); } finally { resetObservation(); captureStatus = "Остановлено"; }
-        return count;
+    /** Writes the recording out and returns its frames, or null when nothing was being recorded. */
+    private List<NeuroFrame> closeRecording() throws IOException {
+        if (recording == null) return null;
+        String name = recording;
+        List<NeuroFrame> saved = new ArrayList<>(frames);
+        recording = null;
+        frames.clear();
+        held = null;
+        pendingAttack = false;
+        captureStatus = "Остановлено";
+        NeuroRecordFile.write(recordPath(name), saved);
+        return saved;
     }
 
     public int stop() {
         if (!isRecording()) { notifyUser("Запись уже остановлена."); return 0; }
-        try { long count = closeRecorder(); notifyUser("Сохранено " + count + " семплов: " + profile
-            + ". .neuro save <имя> — обучить и сохранить модель."); return 1; }
-        catch (IOException ex) { notifyUser("Ошибка сохранения: " + ex.getMessage()); return 0; }
-    }
-
-    public int preparePython() {
-        if (training) { notifyUser("Дождись окончания обучения."); return 0; }
+        String name = recording;
         try {
-            Path runtime = NeuroPythonTrainer.prepare(directory);
-            notifyUser("Python-тренер: " + runtime);
-            notifyUser(NeuroPythonTrainer.isInstalled(runtime)
-                ? ".neuro train python — обучение активного профиля через PyTorch."
-                : "Сначала запусти setup.ps1 из этой папки, затем .neuro train python.");
+            List<NeuroFrame> saved = closeRecording();
+            long withTarget = saved.stream().filter(NeuroFrame::hasTarget).count();
+            long attacks = saved.stream().filter(NeuroFrame::attack).count();
+            notifyUser(String.format(Locale.ROOT,
+                "Запись §e%s§r сохранена: %d тиков, с целью %d (%.1f с), ударов %d. .neuro save <имя> — обучить.",
+                name, saved.size(), withTarget, withTarget / 20.0, attacks));
             return 1;
-        } catch (IOException ex) { notifyUser(ex.getMessage()); return 0; }
-    }
-
-    public int train() { return train(null); }
-    public int trainPython() { return train(null); }
-    public int trainAndSave(String name) {
-        if (recorder != null && recorder.nanos() / NeuroFrameRecording.TICK < NeuroData.MIN_SAMPLES) {
-            notifyUser("Нужно минимум 50 секунд ручного наведения. Запись продолжается.");
-            return 0;
-        }
-        try {
-            return train(NeuroData.profile(name));
-        }
-        catch (IllegalArgumentException ex) { notifyUser(ex.getMessage()); return 0; }
-    }
-
-    public int trainAndSaveCurrent() { return trainAndSave(profile); }
-
-    public int retrain(String name) {
-        if (isBusy() || (ZenithTraining.get().isBusy() || dev.dimasik.client.system.neural.v2.NeuroTraining.get().isBusy())) {
-            notifyUser("Сначала останови запись или дождись обучения."); return 0;
-        }
-        try {
-            String selected = NeuroData.profile(name);
-            if (!Files.isRegularFile(modelPath(selected))) {
-                notifyUser("Модель Neuro не найдена: " + selected); return 0;
-            }
-            String source = NeuroSources.read(directory, selected);
-            if (source == null || recordingInfo(source).count() == 0) {
-                notifyUser("Не найдена запись семплов для модели " + selected + "; обучение не запущено."); return 0;
-            }
-            notifyUser("Повторное обучение " + selected + " по записи " + source + ". Прежняя модель будет сохранена в резервную копию.");
-            return train(selected, source, true);
-        } catch (IOException | IllegalArgumentException ex) {
-            notifyUser("Не удалось найти запись: " + ex.getMessage()); return 0;
-        }
-    }
-
-    private int train(String outputName) {
-        return train(outputName, profile, false);
-    }
-
-    private int train(String outputName, String sourceName, boolean backup) {
-        if (training || (ZenithTraining.get().isBusy() || dev.dimasik.client.system.neural.v2.NeuroTraining.get().isBusy())) { notifyUser("Останови запись v2 или дождись окончания обучения."); return 0; }
-        try {
-            if (isRecording()) closeRecorder();
-            var info = recordingInfo(sourceName);
-            if (info.nanos() / NeuroFrameRecording.TICK < NeuroData.MIN_SAMPLES) {
-                notifyUser("Нужно минимум 50 секунд ручного наведения для обучения GRU.");
-                return 0;
-            }
-            training = true;
-            pythonProgress = null;
-            String selected = sourceName;
-            String destination = outputName == null ? selected : outputName;
-            notifyUser(String.format(Locale.ROOT, "Обучение GRU %s: %.1f мин записи, 1000 эпох.",
-                selected, info.nanos() / 60_000_000_000.0));
-            worker.submit(() -> {
-                try {
-                    NeuroData.Model candidate = NeuroPythonTrainer.train(directory, trainingPath(selected), update -> {
-                        pythonProgress = update;
-                        notifyUser(update);
-                    });
-                    if (Thread.currentThread().isInterrupted()) return;
-                    if (backup && Files.exists(modelPath(destination))) {
-                        Path previous = directory.resolve(destination + ".model.backup-" + java.util.UUID.randomUUID());
-                        Files.copy(modelPath(destination), previous);
-                        notifyUser("Резервная копия: " + previous.getFileName());
-                    }
-                    NeuroData.saveModel(modelPath(destination), candidate);
-                    NeuroSources.write(directory, destination, selected);
-                    rememberProfile(destination);
-                    Minecraft.getInstance().execute(() -> {
-                        profile = destination; model = candidate; training = false;
-                        if (outputName != null) defaultPendingTraining = false;
-                        notifyUser("Модель GRU " + destination + " обучена и сохранена. Проверочный NLL: "
-                            + String.format(Locale.ROOT, "%.3f", candidate.validationError())
-                            + " (Python/PyTorch)"
-                            + ". Выбери Aura → Neuro и включи Aura.");
-                    });
-                } catch (Exception ex) {
-                    Minecraft.getInstance().execute(() -> { training = false; notifyUser("Ошибка обучения: " + ex.getMessage()); });
-                }
-            });
-            return 1;
-        } catch (IOException ex) { notifyUser(ex.getMessage()); return 0; }
-    }
-
-    public int save(String name) {
-        if (training || (ZenithTraining.get().isBusy() || dev.dimasik.client.system.neural.v2.NeuroTraining.get().isBusy())) { notifyUser("Останови запись v2 или дождись окончания обучения."); return 0; }
-        try {
-            if (recorder != null) recorder.flush();
-            String selected = NeuroData.profile(name == null ? profile : name);
-            if (model == null) {
-                notifyUser("Модели нет. Начни запись: .neuro start default, затем .neuro save <имя>."); return 0;
-            }
-            NeuroData.saveModel(modelPath(selected), model);
-            String source = NeuroSources.read(directory, profile);
-            if (source != null) NeuroSources.write(directory, selected, source);
-            else if (!selected.equals(profile)) Files.deleteIfExists(directory.resolve(selected + ".source"));
-            notifyUser("Модель сохранена: " + selected + ".model"); return 1;
-        } catch (IOException | IllegalArgumentException ex) { notifyUser(ex.getMessage()); return 0; }
-    }
-
-    public int load(String name) {
-        if (training || isRecording() || (ZenithTraining.get().isBusy() || dev.dimasik.client.system.neural.v2.NeuroTraining.get().isBusy())) { notifyUser("Сначала останови запись или дождись обучения."); return 0; }
-        try {
-            String selected = NeuroData.profile(name == null ? profile : name);
-            NeuroData.Model loaded = NeuroData.loadModel(modelPath(selected));
-            rememberProfile(selected);
-            profile = selected; model = loaded; resetObservation();
-            notifyUser("Загружена модель: " + profile); return 1;
-        } catch (IOException | IllegalArgumentException ex) { notifyUser("Не удалось загрузить модель: " + ex.getMessage()); return 0; }
-    }
-
-    public int list() {
-        try {
-            Files.createDirectories(directory);
-            try (var files = Files.list(directory)) {
-                String names = files.map(p -> p.getFileName().toString())
-                    .filter(n -> n.endsWith(".model") || n.endsWith(".samples") || n.endsWith(".frames"))
-                    .sorted().collect(java.util.stream.Collectors.joining(", "));
-                notifyUser(names.isEmpty() ? "Профилей пока нет." : names);
-            }
-            notifyUser("Папка: " + directory); return 1;
-        } catch (IOException ex) { notifyUser(ex.getMessage()); return 0; }
-    }
-
-    public int status() {
-        try {
-            String source = NeuroSources.read(directory, profile);
-            var info = recorder != null ? new NeuroFrameRecording.Info(recorder.count(), recorder.nanos())
-                : recordingInfo(source == null ? profile : source);
-            long count = info.count();
-            notifyUser(profile + " | семплов: " + count + " | " + (training ? "обучение" : captureStatus)
-                + " | " + (model == null ? "модели нет — Neuro ожидает обучение" : "модель загружена"));
-            notifyUser(String.format(Locale.ROOT, "Ручное наведение: %.2f мин.", info.nanos() / 60_000_000_000.0));
-            if (training && pythonProgress != null) notifyUser(pythonProgress);
-        } catch (IOException ex) { notifyUser(ex.getMessage()); }
-        return 1;
-    }
-
-    private boolean validTarget(Minecraft mc, LivingEntity entity) {
-        return entity != mc.player && entity.isAlive() && !entity.isRemoved() && !entity.isSpectator()
-            && mc.player.distanceToSqr(entity) <= 36 && mc.player.hasLineOfSight(entity);
+        } catch (IOException ex) { notifyUser("Ошибка сохранения: " + ex.getMessage()); return 0; }
     }
 
     public void setManualAttack(Entity entity) {
         manualAttack = isRecording() ? entity : null;
     }
 
+    /** Marks the tick in which the player landed a hit; the attack rhythm is learned from these. */
     public void onAttackCompleted(Entity attacker, Entity victim) {
-        if (recorder == null || victim != manualAttack || !(victim instanceof LivingEntity living)) return;
+        if (recording == null) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || attacker != mc.player || mc.player.isSpectator() || !validTarget(mc, living)) return;
-        if (target != living || observedPlayer != mc.player || mc.level != selectionWorld
-                || mc.player.tickCount - lastAttackTick >= HIT_WINDOW_TICKS) resetObservation();
-        target = living;
-        observedPlayer = mc.player;
-        selectionWorld = mc.level;
-        selectionTick = lastAttackTick = mc.player.tickCount;
+        if (mc.player == null || attacker != mc.player) return;
+        // Only a click the player made themselves; an Aura hit must not shape the rhythm.
+        if (!(victim instanceof LivingEntity) || victim != manualAttack) return;
+        pendingAttack = true;
     }
 
+    // ------------------------------------------------------------------ capture
+
+    public void captureFrame(Minecraft mc) {
+        if (recording == null) return;
+        if (mc.player == null || mc.level == null) {
+            notifyUser("Мир выгружен — запись остановлена.");
+            stop();
+            return;
+        }
+        int tick = mc.player.tickCount;
+        if (tick == lastCaptureTick) return;
+        lastCaptureTick = tick;
+        boolean attack = pendingAttack;
+        pendingAttack = false;
+        if (mc.gui.screen() != null || mc.isPaused()) {
+            captureStatus = "Пауза: закрой меню";
+        } else if (DimasikClient.m_9057().m_9049().m_2801().m_3576().m_776()
+                || DimasikClient.m_9057().m_9052().m_6342().getActiveStrategy() != null) {
+            captureStatus = "Пауза: выключи Aura / автоматическое наведение";
+        } else {
+            held = pickTarget(mc);
+            Vec3 eye = mc.player.getEyePosition();
+            if (held != null) {
+                AABB box = held.getBoundingBox();
+                Vec3 center = box.getCenter();
+                frames.add(new NeuroFrame(mc.player.getYRot(), mc.player.getXRot(),
+                    eye.x, eye.y, eye.z, true, center.x, center.y, center.z,
+                    (float)(box.getXsize() / 2.0), (float)box.getYsize(), attack));
+                captureStatus = "Запись: " + held.getName().getString();
+            } else {
+                frames.add(new NeuroFrame(mc.player.getYRot(), mc.player.getXRot(),
+                    eye.x, eye.y, eye.z, false, 0.0, 0.0, 0.0, 0.0F, 0.0F, attack));
+                captureStatus = "Ожидание цели в 8 блоках";
+            }
+        }
+        if (System.nanoTime() - lastHud >= 1_000_000_000L) {
+            lastHud = System.nanoTime();
+            mc.gui.hud.setOverlayMessage(Component.literal(
+                "Neuro [" + recording + "] " + frames.size() + " тиков | " + captureStatus), false);
+        }
+    }
+
+    /** Sticks to the entity already being fought while it stays in view, else takes the closest to the crosshair. */
+    private LivingEntity pickTarget(Minecraft mc) {
+        if (held != null && valid(mc, held) && offAxis(mc, held) <= KEEP_CONE_DEGREES) return held;
+        LivingEntity best = null;
+        double bestAngle = PICK_CONE_DEGREES;
+        for (Entity entity : mc.level.entitiesForRendering()) {
+            if (!(entity instanceof LivingEntity living) || !valid(mc, living)) continue;
+            double angle = offAxis(mc, living);
+            if (angle < bestAngle) { bestAngle = angle; best = living; }
+        }
+        return best;
+    }
+
+    private boolean valid(Minecraft mc, LivingEntity entity) {
+        return entity != mc.player && entity.isAlive() && !entity.isRemoved() && !entity.isSpectator()
+            && !(entity instanceof ArmorStand)
+            && mc.player.getEyePosition().distanceTo(entity.getBoundingBox().getCenter()) <= PICK_RANGE;
+    }
+
+    /** Absolute yaw/pitch that points at the centre of an entity's hitbox. */
     public static float[] targetAngles(Minecraft mc, LivingEntity entity) {
-        Vec3 delta = entity.getBoundingBox().getCenter().subtract(mc.player.getEyePosition());
-        return new float[]{(float)Math.toDegrees(Math.atan2(-delta.x, delta.z)),
-            (float)-Math.toDegrees(Math.atan2(delta.y, Math.hypot(delta.x, delta.z)))};
+        Vec3 eye = mc.player.getEyePosition();
+        Vec3 center = entity.getBoundingBox().getCenter();
+        return NeuroFeatures.angles(eye.x, eye.y, eye.z, center.x, center.y, center.z);
     }
 
-    public static float[] features(Minecraft mc, LivingEntity entity, float yaw, float pitch,
-                                   float previousYawStep, float previousPitchStep,
-                                   Vec3 previousTargetVelocity, Vec3 previousPlayerVelocity,
-                                   boolean velocityContinuous) {
-        float[] angles = targetAngles(mc, entity);
-        return featuresAt(mc, entity, angles[0], angles[1], yaw, pitch, previousYawStep, previousPitchStep,
-            previousTargetVelocity, previousPlayerVelocity, velocityContinuous);
+    private double offAxis(Minecraft mc, LivingEntity entity) {
+        Vec3 view = mc.player.getViewVector(1.0F).normalize();
+        Vec3 to = entity.getBoundingBox().getCenter().subtract(mc.player.getEyePosition()).normalize();
+        return Math.toDegrees(Math.acos(Mth.clamp(view.dot(to), -1.0, 1.0)));
+    }
+
+    // ------------------------------------------------------------------ training
+
+    public int train() { return trainRecord(null, null); }
+    public int trainAndSaveCurrent() { return trainAndSave(profile); }
+
+    public int trainAndSave(String name) {
+        try { return trainRecord(recording != null ? recording : profile, NeuroData.profile(name)); }
+        catch (IllegalArgumentException ex) { notifyUser(ex.getMessage()); return 0; }
+    }
+
+    public int retrain(String name) {
+        if (isBusy() || otherSystemBusy()) { notifyUser("Сначала останови запись или дождись обучения."); return 0; }
+        try {
+            String selected = NeuroData.profile(name);
+            if (!Files.isRegularFile(modelPath(selected))) { notifyUser("Модель не найдена: " + selected); return 0; }
+            String source = NeuroSources.read(directory, selected);
+            if (source == null || !Files.isRegularFile(recordPath(source))) {
+                notifyUser("Не найдена запись для модели " + selected + "; обучение не запущено.");
+                return 0;
+            }
+            notifyUser("Повторное обучение " + selected + " по записи " + source + ".");
+            return trainRecord(source, selected);
+        } catch (IOException | IllegalArgumentException ex) {
+            notifyUser("Не удалось найти запись: " + ex.getMessage());
+            return 0;
+        }
     }
 
     /**
-     * Same feature vector for capture and inference. Radial/lateral values are the target's velocity
-     * relative to the player projected on the line of sight; lateral acceleration is the part that
-     * makes strafing targets hard to track.
+     * Trains on one recording, or on every recording when {@code record} is null, and saves the
+     * result as {@code output} (defaulting to the recording's own name, or {@code all}).
      */
-    public static float[] featuresAt(Minecraft mc, LivingEntity entity, float targetYaw, float targetPitch,
-                                     float yaw, float pitch, float previousYawStep, float previousPitchStep,
-                                     Vec3 previousTargetVelocity, Vec3 previousPlayerVelocity,
-                                     boolean velocityContinuous) {
-        Vec3 playerVelocity = mc.player.getDeltaMovement();
-        Vec3 targetVelocity = entity.getDeltaMovement();
-        Vec3 relative = entity.position().subtract(mc.player.position());
-        double horizontalDistance = Math.hypot(relative.x, relative.z);
-        double ux = 0.0, uz = 0.0;
-        if (horizontalDistance > 1.0E-6) {
-            ux = relative.x / horizontalDistance;
-            uz = relative.z / horizontalDistance;
-        }
-        double relativeX = targetVelocity.x - playerVelocity.x;
-        double relativeZ = targetVelocity.z - playerVelocity.z;
-        double radial = relativeX * ux + relativeZ * uz;
-        double lateral = -relativeX * uz + relativeZ * ux;
-        double lateralAcceleration = 0.0;
-        if (velocityContinuous && previousTargetVelocity != null && previousPlayerVelocity != null) {
-            double previousX = previousTargetVelocity.x - previousPlayerVelocity.x;
-            double previousZ = previousTargetVelocity.z - previousPlayerVelocity.z;
-            lateralAcceleration = lateral - (-previousX * uz + previousZ * ux);
-        }
-        float attackCharge = mc.player.getAttackStrengthScale(0.5F);
-        return NeuroData.features(targetYaw - yaw, targetPitch - pitch, previousYawStep, previousPitchStep,
-            (float)playerVelocity.horizontalDistance(), (float)playerVelocity.y, mc.player.distanceTo(entity),
-            (float)radial, (float)lateral, (float)targetVelocity.y, (float)lateralAcceleration,
-            attackCharge, !mc.player.onGround(), mc.player.isSprinting(), entity.hurtTime, entity.getHealth());
+    public int trainRecord(String record, String output) {
+        if (training || otherSystemBusy()) { notifyUser("Дождись окончания обучения."); return 0; }
+        try {
+            if (isRecording()) closeRecording();
+            List<Path> sources = new ArrayList<>();
+            if (record == null) {
+                sources.addAll(list(records, ".csv"));
+            } else {
+                Path single = recordPath(NeuroData.profile(record));
+                if (Files.isRegularFile(single)) sources.add(single);
+            }
+            if (sources.isEmpty()) {
+                notifyUser(record == null
+                    ? "Записей нет — сначала .neuro start default"
+                    : "Запись §e" + record + "§r не найдена");
+                return 0;
+            }
+            String sourceName = record == null ? "all" : NeuroData.profile(record);
+            String destination = output == null ? sourceName : NeuroData.profile(output);
+            training = true;
+            lastReport = null;
+            notifyUser("Обучение §e" + destination + "§r на " + sources.size()
+                + (sources.size() == 1 ? " записи..." : " записях..."));
+            worker.submit(() -> {
+                long started = System.currentTimeMillis();
+                try {
+                    List<List<NeuroFrame>> loaded = new ArrayList<>();
+                    for (Path path : sources) loaded.add(NeuroRecordFile.read(path));
+                    NeuroTrainer.Trained trained = NeuroTrainer.train(loaded, destination,
+                        message -> { lastReport = message; notifyUser("§7" + message); });
+                    if (Thread.currentThread().isInterrupted()) return;
+                    if (Files.isRegularFile(modelPath(destination))) {
+                        Path backup = models.resolve(destination + ".model.backup-"
+                            + UUID.randomUUID().toString().substring(0, 8));
+                        Files.copy(modelPath(destination), backup);
+                    }
+                    NeuroData.saveModel(modelPath(destination), trained.model());
+                    NeuroSources.write(directory, destination, sourceName);
+                    rememberProfile(destination);
+                    NeuroTrainingResult result = trained.result();
+                    Minecraft.getInstance().execute(() -> {
+                        profile = destination;
+                        model = trained.model();
+                        training = false;
+                        pendingTraining = false;
+                        notifyUser(String.format(Locale.ROOT,
+                            "Модель §e%s§r готова за %.1f с: %d сэмплов, %d эпох, val NLL %.3f, ошибка yaw %.2f°, интервалов ударов %d",
+                            destination, (System.currentTimeMillis() - started) / 1000.0, result.samples(),
+                            result.epochs(), result.validationNll(), result.yawError(), result.attackIntervals()));
+                        notifyUser(String.format(Locale.ROOT,
+                            "§7Симуляция: ошибка прицела %.1f°, в хитбоксе %.0f%%",
+                            result.simulatedError(), result.simulatedHitRate() * 100.0));
+                        if (result.attackIntervals() == 0)
+                            notifyUser("§7В записи нет ударов по цели — Aura будет бить по кулдауну");
+                        notifyUser("Включить: Aura → Aim mode → Neuro");
+                    });
+                } catch (Exception ex) {
+                    String message = ex.getMessage() == null ? ex.toString() : ex.getMessage();
+                    Minecraft.getInstance().execute(() -> {
+                        training = false;
+                        notifyUser("Обучение не удалось: " + message);
+                    });
+                }
+            });
+            return 1;
+        } catch (IOException | IllegalArgumentException ex) { notifyUser(ex.getMessage()); return 0; }
     }
 
-    public void captureFrame(Minecraft mc) {
-        if (recorder == null) return;
-        if (mc.player == null || mc.level == null) { stop(); return; }
+    // ------------------------------------------------------------------ models
+
+    public int save(String name) {
+        if (training || otherSystemBusy()) { notifyUser("Дождись окончания обучения."); return 0; }
+        if (isRecording() || pendingTraining) return trainAndSave(name == null ? profile : name);
         try {
-            if (mc.gui.screen() != null || mc.isPaused()) {
-                resetObservation(); captureStatus = "Пауза: закрой меню";
-            } else if (DimasikClient.m_9057().m_9049().m_2801().m_3576().m_776()
-                    || DimasikClient.m_9057().m_9052().m_6342().getActiveStrategy() != null) {
-                resetObservation(); captureStatus = "Пауза: выключи автоматическое наведение / Aura";
-            } else {
-                int tick = mc.player.tickCount;
-                if (target != null && (observedPlayer != mc.player || mc.level != selectionWorld
-                        || tick < selectionTick || tick - lastAttackTick >= HIT_WINDOW_TICKS
-                        || target.isRemoved() || !target.isAlive()
-                        || (tick != selectionTick && !validTarget(mc, target)))) resetObservation();
-                selectionTick = tick;
-                LivingEntity next = target;
-                if (next == null) {
-                    captureStatus = "Ожидание ручного удара по живой цели";
-                } else {
-                    float yaw = mc.player.getYRot(), pitch = mc.player.getXRot();
-                    float[] angles = targetAngles(mc, next);
-                    if (velocityTick != tick || next != velocityTarget || velocityWorld != mc.level) {
-                        boolean adjacent = next == velocityTarget && mc.level == velocityWorld && tick == velocityTick + 1;
-                        previousTargetVelocity = adjacent ? currentTargetVelocity : null;
-                        previousPlayerVelocity = adjacent ? currentPlayerVelocity : null;
-                        currentTargetVelocity = next.getDeltaMovement();
-                        currentPlayerVelocity = mc.player.getDeltaMovement();
-                        velocityTick = tick;
-                        velocityTarget = next;
-                        velocityWorld = mc.level;
-                    }
-                    long now = System.nanoTime();
-                    NeuroData.Sample sample = sequence.observe(mc.level, next, ++frameNumber, now, yaw, pitch,
-                        (dy, dp) -> featuresAt(mc, next, angles[0], angles[1], yaw, pitch, dy, dp,
-                            previousTargetVelocity, previousPlayerVelocity, previousTargetVelocity != null));
-                    if (sample != null) recorder.append(sample, now - previousFrame, now);
-                    previousFrame = now;
-                    captureStatus = "Запись: " + next.getName().getString();
-                }
+            String selected = NeuroData.profile(name == null ? profile : name);
+            NeuroModel current = model;
+            if (current == null) {
+                notifyUser("Модели нет. Начни запись: .neuro start default, затем .neuro save <имя>.");
+                return 0;
             }
-            if (System.nanoTime() - lastHud >= 1_000_000_000L) {
-                lastHud = System.nanoTime();
-                mc.gui.hud.setOverlayMessage(Component.literal("Neuro [" + profile + "] " + recorder.count() + " семплов | " + captureStatus), false);
+            NeuroData.saveModel(modelPath(selected), current.renamed(selected));
+            String source = NeuroSources.read(directory, profile);
+            if (source != null) NeuroSources.write(directory, selected, source);
+            notifyUser("Модель сохранена: " + selected);
+            return 1;
+        } catch (IOException | IllegalArgumentException ex) { notifyUser(ex.getMessage()); return 0; }
+    }
+
+    public int load(String name) {
+        if (isBusy() || otherSystemBusy()) { notifyUser("Сначала останови запись или дождись обучения."); return 0; }
+        try {
+            String selected = NeuroData.profile(name == null ? profile : name);
+            Path path = modelPath(selected);
+            if (!Files.isRegularFile(path)) {
+                List<Path> available = list(models, ".model");
+                if (available.isEmpty()) { notifyUser("Моделей нет: обучи через .neuro start default → .neuro save <имя>"); return 0; }
+                path = available.get(0);
+                selected = stem(path);
+                notifyUser("Модель §e" + name + "§r не найдена, загружаю §e" + selected + "§r.");
             }
+            NeuroModel loaded = NeuroData.loadModel(path);
+            rememberProfile(selected);
+            profile = selected;
+            model = loaded;
+            notifyUser("Нейро-ротация §e" + selected + "§r активна.");
+            return 1;
         } catch (IOException | IllegalArgumentException ex) {
-            try { closeRecorder(); } catch (IOException closeError) { ex.addSuppressed(closeError); }
-            notifyUser("Запись остановлена из-за ошибки: " + ex.getMessage());
+            notifyUser("Не удалось загрузить модель: " + ex.getMessage());
+            return 0;
         }
+    }
+
+    public int list() {
+        try {
+            List<Path> csv = list(records, ".csv");
+            notifyUser("Записи (" + csv.size() + "):");
+            for (Path path : csv)
+                notifyUser(String.format(Locale.ROOT, " §e%s§r — %.1f КБ", stem(path), Files.size(path) / 1024.0));
+            List<Path> onDisk = list(models, ".model");
+            NeuroModel current = model;
+            notifyUser("Модели (" + onDisk.size() + "):");
+            for (Path path : onDisk) {
+                String name = stem(path);
+                boolean active = current != null && current.name().equals(name);
+                notifyUser(" §e" + name + "§r" + (active ? " §a(активна)" : ""));
+            }
+            notifyUser("Папка: " + directory);
+            return 1;
+        } catch (IOException ex) { notifyUser(ex.getMessage()); return 0; }
+    }
+
+    public int status() {
+        NeuroModel current = model;
+        if (isRecording()) {
+            long withTarget = frames.stream().filter(NeuroFrame::hasTarget).count();
+            notifyUser(String.format(Locale.ROOT, "Идёт запись §e%s§r: %d тиков, с целью %d (%.1f с) | %s",
+                recording, frames.size(), withTarget, withTarget / 20.0, captureStatus));
+        } else {
+            notifyUser(profile + " | " + (training ? "обучение" : captureStatus)
+                + " | " + (current == null ? "модели нет — Neuro ожидает обучение" : "модель загружена"));
+        }
+        if (current != null) {
+            notifyUser(String.format(Locale.ROOT,
+                "Модель §e%s§r: %d сэмплов, val NLL %.3f, ошибка yaw %.2f°, реакция %d тиков, интервалов ударов %d",
+                current.name(), current.samples(), current.validationNll(), current.yawError(),
+                current.reaction(), current.attackIntervalCount()));
+            notifyUser(String.format(Locale.ROOT, "§7Симуляция: ошибка прицела %.1f°, в хитбоксе %.0f%%",
+                current.simulatedError(), current.simulatedHitRate() * 100.0));
+        }
+        if (training && lastReport != null) notifyUser("§7" + lastReport);
+        return 1;
+    }
+
+    public List<String> recordNames() {
+        try { return list(records, ".csv").stream().map(NeuroTraining::stem).toList(); }
+        catch (IOException ex) { return List.of(); }
+    }
+
+    public List<String> modelNames() {
+        try { return list(models, ".model").stream().map(NeuroTraining::stem).toList(); }
+        catch (IOException ex) { return List.of(); }
+    }
+
+    private static List<Path> list(Path directory, String suffix) throws IOException {
+        if (!Files.isDirectory(directory)) return List.of();
+        try (var stream = Files.list(directory)) {
+            Path[] found = stream.filter(path -> path.getFileName().toString().endsWith(suffix)).toArray(Path[]::new);
+            Arrays.sort(found, Comparator.comparing(path -> path.getFileName().toString()));
+            return List.of(found);
+        }
+    }
+
+    private static String stem(Path path) {
+        String name = path.getFileName().toString();
+        int dot = name.lastIndexOf('.');
+        return dot > 0 ? name.substring(0, dot) : name;
     }
 }

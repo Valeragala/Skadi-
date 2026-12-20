@@ -1,5 +1,6 @@
 package dev.dimasik.client.system.movement;
 
+import dev.dimasik.client.module.misc.SwapSettings;
 import dev.dimasik.client.system.combat.AutoTotemComponent;
 import dev.dimasik.client.system.core.MinecraftContext;
 
@@ -28,12 +29,16 @@ public class AirStuckComponent implements MinecraftContext {
       KeyMapping[] var3 = new KeyMapping[]{
          f_11537.options.keyUp, f_11537.options.keyDown, f_11537.options.keyLeft, f_11537.options.keyRight, f_11537.options.keyJump, f_11537.options.keySprint
       };
+      boolean stop = SwapSettings.shouldStopMovement();
+      boolean immediate = SwapSettings.isImmediate();
+      if (stop) {
+         for (KeyMapping var7 : var3) {
+            var7.setDown(false);
+         }
 
-      for (KeyMapping var7 : var3) {
-         var7.setDown(false);
+         DimasikClient.m_9057().m_9049().m_2801().m_3455().m_5158(true);
       }
 
-      DimasikClient.m_9057().m_9049().m_2801().m_3455().m_5158(true);
       if (!AuraUtils5.m_4256()) {
          if (this.f_4509 == AirStuckComponent.Class_079opm3QvbaunWwN.ACTIVE) {
             var1.run();
@@ -41,14 +46,16 @@ public class AirStuckComponent implements MinecraftContext {
             this.f_4509 = AirStuckComponent.Class_079opm3QvbaunWwN.WAIT;
          }
 
-         if (var2 <= 0 || this.f_4508.m_7443(var2 - 1)) {
+         if (immediate || var2 <= 0 || this.f_4508.m_7443(var2 - 1)) {
             DimasikClient.m_9057().m_9049().m_2801().m_3455().m_5158(false);
             if (f_11537.gui.screen() == null) {
                f_11537.player.connection.send(new ServerboundContainerClosePacket(0));
 
-               for (KeyMapping var12 : var3) {
-                  boolean var8 = InputConstants.isKeyDown(f_11537.getWindow(), var12.key.getValue());
-                  var12.setDown(var8);
+               if (stop) {
+                  for (KeyMapping var12 : var3) {
+                     boolean var8 = InputConstants.isKeyDown(f_11537.getWindow(), var12.key.getValue());
+                     var12.setDown(var8);
+                  }
                }
             }
 

@@ -1,11 +1,7 @@
 package dev.dimasik.client.module.autobuy;
 
 import java.util.regex.Pattern;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.inventory.ContainerScreen;
-import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.Items;
@@ -16,50 +12,59 @@ final class SpookyAfkRejoin {
     private static final long TIMEOUT_MS = 30_000L;
     private static final long MENU_DELAY_MS = 400L;
     private static final long COMPASS_RETRY_MS = 1500L;
+    private static final long HUB_RETRY_MS = 1500L;
+    private static final long WAKE_DELAY_MS = 700L;
 
     enum Result { WAITING, JOINED, FAILED }
     private enum Stage { HUB, MODE, GROUP, SERVER, JOINING }
 
     private Stage stage;
-    private Connection connection;
+    private Object connection;
     private int target;
     private int group;
     private long deadline;
     private long nextActionAt;
     private AbstractContainerMenu clickedMenu;
     private int clickedStateId;
+    private boolean woken;
 
     boolean isRunning() {
         return stage != null;
     }
 
-    boolean start(Minecraft client, long now) {
-        if (client.player == null || client.player.connection == null) return false;
-        int number = currentAnarchy(client);
+    boolean start(AuctionSession session, long now) {
+        if (session.player() == null || session.connection() == null) return false;
+        int number = currentAnarchy(session);
         int groupSize = groupSize(number);
         if (groupSize == 0) return false;
 
         target = number;
         group = groupSize;
-        connection = client.player.connection.getConnection();
+        connection = session.connection();
         deadline = now + TIMEOUT_MS;
         nextActionAt = now;
+        woken = false;
         stage = Stage.HUB;
         return true;
     }
 
-    void retryHub() {
-        if (stage == Stage.MODE) stage = Stage.HUB;
+    /** /hub was rejected (cooldown or still AFK): wake the player again and resend it. */
+    void retryHub(long now) {
+        if (stage != Stage.MODE && stage != Stage.HUB) return;
+        stage = Stage.HUB;
+        woken = false;
+        nextActionAt = Math.max(nextActionAt, now + HUB_RETRY_MS);
+        deadline = Math.max(deadline, now + TIMEOUT_MS);
     }
 
-    Result tick(Minecraft client, AutoBuy owner, long now) {
-        if (!connection.isConnected() || now >= deadline) return finish(Result.FAILED);
-        if (client.player == null || client.level == null || client.gameMode == null || now < nextActionAt) {
+    Result tick(AuctionSession session, AutoBuy owner, long now) {
+        if (!session.connected() || now >= deadline) return finish(Result.FAILED);
+        if (session.player() == null || session.level() == null || !session.canInteract() || now < nextActionAt) {
             return Result.WAITING;
         }
-        if (client.player.connection.getConnection() != connection) return finish(Result.FAILED);
+        if (session.connection() != connection) return finish(Result.FAILED);
 
-        int current = currentAnarchy(client);
+        int current = currentAnarchy(session);
         if (stage == Stage.HUB) {
             long readyAt = owner.spookyCommandReadyAt();
             if (now < readyAt) {
@@ -69,7 +74,14 @@ final class SpookyAfkRejoin {
             }
             if (current >= 0 && current != target) return finish(Result.FAILED);
             if (current == target) {
-                if (client.gui.screen() instanceof ContainerScreen) client.player.closeContainer();
+                if (session.container() != null) session.closeContainer();
+                if (!woken) {
+                    // The server blocks commands while AFK; a single jump clears it.
+                    wakeUp(session);
+                    woken = true;
+                    nextActionAt = now + WAKE_DELAY_MS;
+                    return Result.WAITING;
+                }
                 if (!owner.sendAuctionCommand("hub", now)) return Result.WAITING;
             }
             stage = Stage.MODE;
@@ -82,13 +94,13 @@ final class SpookyAfkRejoin {
         }
         if (current >= 0) return Result.WAITING;
 
-        var screen = client.gui.screen();
+        var screen = session.container();
         if (screen == null && stage == Stage.MODE) {
-            useCompass(client);
+            useCompass(session);
             nextActionAt = now + COMPASS_RETRY_MS;
-        } else if (screen instanceof ContainerScreen container) {
-            var menu = container.getMenu();
-            if (menu != client.player.containerMenu || !menu.getCarried().isEmpty()
+        } else if (screen != null) {
+            var menu = screen.menu();
+            if (menu != session.player().containerMenu || !menu.getCarried().isEmpty()
                 || (menu == clickedMenu && menu.getStateId() == clickedStateId)) return Result.WAITING;
 
             int slot = findButton(menu);
@@ -102,7 +114,7 @@ final class SpookyAfkRejoin {
                     case HUB, JOINING -> stage;
                 };
                 nextActionAt = now + MENU_DELAY_MS;
-                client.gameMode.handleContainerInput(menu.containerId, slot, 0, ContainerInput.PICKUP, client.player);
+                session.click(menu.containerId, slot, 0, ContainerInput.PICKUP);
             }
         }
         return Result.WAITING;
@@ -110,6 +122,7 @@ final class SpookyAfkRejoin {
 
     void reset() {
         stage = null;
+        woken = false;
         connection = null;
         clickedMenu = null;
     }
@@ -138,22 +151,27 @@ final class SpookyAfkRejoin {
         return countMatch;
     }
 
-    private static void useCompass(Minecraft client) {
-        var inventory = client.player.getInventory();
+    private static void wakeUp(AuctionSession session) {
+        var player = session.player();
+        if (player != null && player.onGround()) player.jumpFromGround();
+    }
+
+    private static void useCompass(AuctionSession session) {
+        var inventory = session.player().getInventory();
         for (int slot = 0; slot < 9; slot++) {
             if (inventory.getItem(slot).is(Items.COMPASS)) {
                 inventory.setSelectedSlot(slot);
                 // The hub can reset the held slot while the client keeps its previous selection.
-                client.player.connection.send(new ServerboundSetCarriedItemPacket(slot));
-                client.gameMode.useItem(client.player, InteractionHand.MAIN_HAND);
+                session.send(new ServerboundSetCarriedItemPacket(slot));
+                session.useMainHand();
                 return;
             }
         }
     }
 
-    private static int currentAnarchy(Minecraft client) {
-        if (client.level == null) return -1;
-        var sidebar = client.level.getScoreboard().getDisplayObjective(DisplaySlot.SIDEBAR);
+    private static int currentAnarchy(AuctionSession session) {
+        if (session.level() == null) return -1;
+        var sidebar = session.level().getScoreboard().getDisplayObjective(DisplaySlot.SIDEBAR);
         return sidebar == null ? -1 : anarchyNumber(sidebar.getDisplayName().getString());
     }
 

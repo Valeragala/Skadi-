@@ -119,6 +119,10 @@ public final class FuntimeSnapRotation extends RotationStrategy {
 
    /** Validate the sent ray against the target and the unobstructed reach. */
    public boolean canAttack(Entity target, Vec3 sentEyePosition, Vector2f sentRotation, double reach) {
+      return this.canAttack(target, sentEyePosition, sentRotation, reach, false);
+   }
+
+   public boolean canAttack(Entity target, Vec3 sentEyePosition, Vector2f sentRotation, double reach, boolean throughWalls) {
       if (this.phase != Phase.SNAP || this.returnPending || this.trackedTarget != target
          || target == null || !target.isAlive() || f_11537.player == null || f_11537.level == null
          || sentEyePosition == null || sentRotation == null) {
@@ -134,7 +138,7 @@ public final class FuntimeSnapRotation extends RotationStrategy {
          return false;
       }
       ClipContext trace = new ClipContext(sentEyePosition, hit.get(), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, f_11537.player);
-      if (f_11537.level.clip(trace).getType() != HitResult.Type.MISS) {
+      if (!throughWalls && f_11537.level.clip(trace).getType() != HitResult.Type.MISS) {
          this.resetAlignment();
          return false;
       }

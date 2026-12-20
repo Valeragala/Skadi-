@@ -210,8 +210,9 @@ public class KillCards extends Module {
    }
 
    private void m_7541(float var1, float var2, float var3, float var4, float var5, int var6, boolean var7, float var8, HudAppearance.Style style) {
-      int var9 = style == HudAppearance.Style.AMBER ? HudAppearance.AMBER_ACCENT : this.m_7562();
-      boolean var10 = style != HudAppearance.Style.AMBER && this.f_25317.m_8768();
+      int var9 = style == HudAppearance.Style.AMBER ? HudAppearance.AMBER_ACCENT
+         : style == HudAppearance.Style.VOLT ? HudAppearance.VOLT_ACCENT : this.m_7562();
+      boolean var10 = style != HudAppearance.Style.AMBER && style != HudAppearance.Style.VOLT && this.f_25317.m_8768();
       float var11 = var7 ? 0.0F : this.m_7539();
       float var12 = f_25341 * var4;
       float var13 = var1 + (var3 - var12) * f_25342;
@@ -592,7 +593,7 @@ public class KillCards extends Module {
          }
          float var12 = Math.max(1.0F, (f_25401 + f_25402 * var11) * var10);
          int var13 = AmbienceUtils.m_2302(var7, AmbienceUtils.m_2310(255, 255, 255), f_25403 * var11);
-         if (style != HudAppearance.Style.AMBER) {
+         if (style != HudAppearance.Style.AMBER && style != HudAppearance.Style.VOLT) {
             AimbotComponent5.m_4854(var1, var2, var3, var4, var12, f_25404 * var10, AmbienceUtils.m_2306(var13, (f_25405 + f_25406 * var11) * var8));
          }
          if (var9 && var11 > f_25407) {

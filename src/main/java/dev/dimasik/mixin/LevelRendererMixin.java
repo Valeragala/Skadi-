@@ -166,6 +166,7 @@ public class LevelRendererMixin {
 
    @Inject(method = "close", at = @At("HEAD"))
    private void releaseGizmoDepthBackup(CallbackInfo var1) {
+      dev.dimasik.client.system.render.VisualUpload.clear();
       this.restoreGizmoDepth = false;
       if (this.gizmoDepthBackup != null) {
          this.gizmoDepthBackup.destroyBuffers();

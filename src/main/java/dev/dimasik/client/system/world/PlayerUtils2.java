@@ -250,7 +250,8 @@ public class PlayerUtils2 {
    private static final String f_9632 = "VAMPIRE";
 
    public static String m_3253(int var0) {
-      return f_9422.get(var0);
+      // Asked for every character; plain Latin and Cyrillic are never replaced.
+      return var0 < 491 || var0 >= 1024 && var0 < 1424 ? null : f_9422.get(var0);
    }
 
    public static boolean m_3254(char var0) {

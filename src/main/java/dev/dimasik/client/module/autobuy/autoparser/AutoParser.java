@@ -1,6 +1,6 @@
 package dev.dimasik.client.module.autobuy.autoparser;
 
-import dev.dimasik.client.DimasikClient;
+import dev.dimasik.client.module.autobuy.AuctionSession;
 import dev.dimasik.client.module.autobuy.AutoBuy;
 import dev.dimasik.client.module.autobuy.FuntimeAuction;
 import dev.dimasik.client.module.autobuy.AutoBuy.EfEV0McZpW4GEOT8;
@@ -9,10 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 
@@ -21,7 +18,7 @@ public final class AutoParser {
     private static final int MAX_PAGES = 2;
     private static final int MAX_ATTEMPTS = 3;
     private static final long RESPONSE_TIMEOUT = 3500L;
-    private final Minecraft mc = Minecraft.getInstance();
+    private final AuctionSession session;
     private final AutoBuy owner;
     private final List<Search> searches = new ArrayList<>();
     private final Map<EfEV0McZpW4GEOT8, Long> lowestPrices = new LinkedHashMap<>();
@@ -33,10 +30,8 @@ public final class AutoParser {
     private int updated;
     private int skipped;
     private int discount;
-    private int antiAfkAction;
     private long stateSince;
     private long notBefore;
-    private long lastAntiAfk;
     private long pageReadyAt;
     private boolean dirty;
 
@@ -45,11 +40,12 @@ public final class AutoParser {
 
     public AutoParser(AutoBuy owner) {
         this.owner = owner;
+        this.session = owner.auctionSession();
     }
 
     public boolean startParsing() {
         if (isRunning()) return true;
-        if (mc.player == null || mc.level == null) return false;
+        if (session.player() == null || session.level() == null) return false;
         Map<String, List<EfEV0McZpW4GEOT8>> grouped = new LinkedHashMap<>();
         for (EfEV0McZpW4GEOT8 item : owner.m_3908()) {
             if (item.enabled()) {
@@ -64,13 +60,13 @@ public final class AutoParser {
         }
         searches.clear();
         grouped.forEach((query, items) -> searches.add(new Search(query, List.copyOf(items))));
-        index = updated = skipped = antiAfkAction = 0;
+        index = updated = skipped = 0;
         dirty = false;
         discount = owner.m_3935();
         notBefore = 0;
-        lastAntiAfk = System.currentTimeMillis();
+        long now = System.currentTimeMillis();
         message("Запущен: " + searches.size() + " запросов | Скидка: " + discount + "%");
-        prepareSearch(lastAntiAfk);
+        prepareSearch(now);
         return true;
     }
 
@@ -104,21 +100,16 @@ public final class AutoParser {
 
     public void tick() {
         if (!isRunning()) return;
-        if (mc.player == null || mc.level == null || mc.player.connection == null) {
+        if (session.player() == null || session.level() == null || session.connection() == null) {
             reset();
             return;
         }
         long now = System.currentTimeMillis();
         if (now < notBefore) return;
-        if (now - lastAntiAfk >= 20000L) {
-            // The shared anti-AFK controller handles rotation; keep the parser hand swing.
-            mc.player.swing((antiAfkAction++ & 1) == 0 ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND);
-            lastAntiAfk = now;
-        }
         switch (state) {
             case CLOSING -> {
-                if (mc.gui.screen() != null) {
-                    mc.player.closeContainer();
+                if (session.screenOpen()) {
+                    session.closeContainer();
                     stateSince = now;
                 } else if (now - stateSince >= Math.max(200L, owner.getRefreshDelayMillis())) {
                     if (owner.sendAuctionCommand("ah search " + searches.get(index).query(), now)) {
@@ -131,24 +122,24 @@ public final class AutoParser {
             case SCANNING -> scanPage(now);
             case NEXT_PAGE -> {
                 if (now - stateSince < Math.max(200L, owner.getRefreshDelayMillis())) return;
-                ContainerScreen screen = auctionScreen();
-                if (screen == null || mc.gameMode == null) {
+                AuctionSession.Container screen = auctionScreen();
+                if (screen == null || !session.canInteract()) {
                     transition(State.FINISHING, now);
                     return;
                 }
-                var menu = screen.getMenu();
+                var menu = screen.menu();
                 int next = owner.isFuntime() ? FuntimeAuction.pageSlot(menu, true) : 50;
                 if (next < 0 || next >= menu.slots.size() - 36) {
                     transition(State.FINISHING, now);
                     return;
                 }
-                mc.gameMode.handleContainerInput(menu.containerId, next, 0, ContainerInput.PICKUP, mc.player);
+                session.click(menu.containerId, next, 0, ContainerInput.PICKUP);
                 pageReadyAt = 0;
                 transition(State.WAITING_PAGE, now);
             }
             case WAITING_PAGE -> {
-                ContainerScreen screen = auctionScreen();
-                int[] page = screen == null ? null : AutoParserRules.pageNumbers(screen.getTitle().getString());
+                AuctionSession.Container screen = auctionScreen();
+                int[] page = screen == null ? null : AutoParserRules.pageNumbers(screen.title().getString());
                 if (page != null && page[0] == currentPage + 1 && page[0] <= MAX_PAGES) {
                     if (pageReadyAt == 0) pageReadyAt = now;
                     // Let the contents packet arrive after the new screen title.
@@ -170,17 +161,17 @@ public final class AutoParser {
 
     private void waitForAuction(long now) {
         if (now - stateSince < 500L) return;
-        ContainerScreen screen = auctionScreen();
+        AuctionSession.Container screen = auctionScreen();
         if (screen != null) {
-            String title = screen.getTitle().getString();
+            String title = screen.title().getString();
             if (AutoParserRules.noResults(title)) {
                 transition(State.FINISHING, now);
                 return;
             }
-            int slots = Math.min(45, Math.max(0, screen.getMenu().slots.size() - 36));
+            int slots = Math.min(45, Math.max(0, screen.menu().slots.size() - 36));
             boolean hasPrices = false;
             for (int slot = 0; slot < slots; slot++) {
-                if (price(screen.getMenu().getSlot(slot).getItem()) > 0) {
+                if (price(screen.menu().getSlot(slot).getItem()) > 0) {
                     hasPrices = true;
                     break;
                 }
@@ -199,14 +190,14 @@ public final class AutoParser {
     }
 
     private void scanPage(long now) {
-        ContainerScreen screen = auctionScreen();
+        AuctionSession.Container screen = auctionScreen();
         if (screen == null) {
             transition(State.FINISHING, now);
             return;
         }
-        int slots = Math.min(45, Math.max(0, screen.getMenu().slots.size() - 36));
+        int slots = Math.min(45, Math.max(0, screen.menu().slots.size() - 36));
         for (int slot = 0; slot < slots; slot++) {
-            ItemStack stack = screen.getMenu().getSlot(slot).getItem();
+            ItemStack stack = screen.menu().getSlot(slot).getItem();
             long price = unitPrice(stack);
             if (price <= 0) continue;
             for (EfEV0McZpW4GEOT8 item : searches.get(index).items()) {
@@ -234,7 +225,7 @@ public final class AutoParser {
         }
         index++;
         if (index >= searches.size()) {
-            if (auctionScreen() != null) mc.player.closeContainer();
+            if (auctionScreen() != null) session.closeContainer();
             message("Завершён! Обновлено: " + updated + " | Пропущено: " + skipped);
             reset();
         } else {
@@ -242,21 +233,22 @@ public final class AutoParser {
         }
     }
 
-    private ContainerScreen auctionScreen() {
-        if (!(mc.gui.screen() instanceof ContainerScreen screen)) return null;
-        String title = screen.getTitle().getString();
+    private AuctionSession.Container auctionScreen() {
+        var screen = session.container();
+        if (screen == null) return null;
+        String title = screen.title().getString();
         return owner.isHolyWorld() && (title.toLowerCase(java.util.Locale.ROOT).contains("аукцион") || title.toLowerCase(java.util.Locale.ROOT).contains("поиск")) || TextureComponent2.m_6468(title) || AutoParserRules.noResults(title)
                 || AutoParserRules.pageNumbers(title) != null ? screen : null;
     }
 
     private long price(ItemStack stack) {
         if (!owner.isHolyWorld()) return owner.auctionLotPrice(stack);
-        var lot = dev.dimasik.client.module.autobuy.holyworld.PriceParser.parse(-1, stack);
+        var lot = session.parseLot(-1, stack);
         return lot == null ? 0 : lot.purchaseCost();
     }
     private long unitPrice(ItemStack stack) {
         if (!owner.isHolyWorld()) return AutoParserRules.unitPrice(price(stack), stack.getCount());
-        var lot = dev.dimasik.client.module.autobuy.holyworld.PriceParser.parse(-1, stack);
+        var lot = session.parseLot(-1, stack);
         if (lot == null || lot.purchaseCost() <= 0) return 0;
         long total = lot.purchaseCost();
         int count = Math.max(1, lot.count);
@@ -282,13 +274,13 @@ public final class AutoParser {
         notBefore = 0;
         if (dirty) {
             dirty = false;
-            if (!DimasikClient.m_9057().m_9049().m_2802().saveModuleSettings()) {
+            if (!owner.saveAuctionSettings()) {
                 message("Не удалось сохранить цены в конфиг. Цены остаются в текущих настройках.");
             }
         }
     }
 
     private void message(String text) {
-        if (mc.player != null) mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§b[AutoParser] §r" + text));
+        session.message("§b[AutoParser] §r" + text);
     }
 }
